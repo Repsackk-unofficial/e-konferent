@@ -1,4 +1,4 @@
-﻿E-KONFERENT — KONTA DO PREZENTACJI
+﻿E-KONFERENT — KONTA DO PREZENTACJI ->> https://e-konferent.onrender.com
 ================================================================
 Adres aplikacji: http://localhost:3000
 Dane wyłącznie do zamkniętych testów i prezentacji.
