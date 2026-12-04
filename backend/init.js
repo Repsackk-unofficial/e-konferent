@@ -1,0 +1,32 @@
+import 'dotenv/config';
+import pg from 'pg';
+import bcrypt from 'bcryptjs';
+import { readFile } from 'node:fs/promises';
+const db = new pg.Pool({
+
+    connectionString: process.env.DATABASE_URL,
+    ssl: {
+
+        rejectUnauthorized: false
+    }
+});
+try {
+
+
+    if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD.length < 10)
+        throw Error('Ustaw ADMIN_EMAIL i ADMIN_PASSWORD (min. 10 znaków)');
+
+    await db.query(await readFile(new URL('./schema.sql', import.meta.url), 'utf8'));
+
+    await db.query("INSERT INTO users(email,password_hash,name,role) VALUES($1,$2,'Administrator','admin') ON CONFLICT(email) DO NOTHING", [process.env.ADMIN_EMAIL.toLowerCase(), await bcrypt.hash(process.env.ADMIN_PASSWORD, 12)]);
+
+    await db.query(await readFile(new URL('./migrate.sql', import.meta.url), 'utf8'));
+    console.log('Baza gotowa');
+
+}
+finally {
+
+
+    await db.end();
+
+}

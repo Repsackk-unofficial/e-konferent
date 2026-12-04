@@ -1,0 +1,11 @@
+{
+    "name": "e-konferent",
+    "private": true,
+    "scripts": {
+        "install": "npm --prefix backend install",
+        "start": "npm --prefix backend start",
+        "db:init": "npm --prefix backend run db:init",
+        "check": "node --check backend/server.js && node --check frontend/app.js && node --check frontend/calendar.js"
+    },
+    "type": "module"
+}

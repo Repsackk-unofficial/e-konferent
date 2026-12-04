@@ -1,0 +1,23 @@
+{
+    "name": "e-konferent",
+    "version": "1.0.0",
+    "type": "module",
+    "scripts": {
+        "start": "node server.js",
+        "db:init": "node init.js",
+        "db:upgrade": "node upgrade.js",
+        "db:demo": "node upgrade.js --demo"
+    },
+    "dependencies": {
+        "express": "^4.21.2",
+        "pg": "^8.13.3",
+        "dotenv": "^16.4.7",
+        "bcryptjs": "^2.4.3",
+        "jsonwebtoken": "^9.0.2",
+        "cookie-parser": "^1.4.7",
+        "helmet": "^8.0.0"
+    },
+    "engines": {
+        "node": ">=20"
+    }
+}

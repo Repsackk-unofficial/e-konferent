@@ -1,0 +1,166 @@
+﻿E-KONFERENT — KONTA DO PREZENTACJI
+================================================================
+Adres aplikacji: http://localhost:3000
+Dane wyłącznie do zamkniętych testów i prezentacji.
+
+ADMIN GLOBALNY
+Login: kacperjarog@gmail.com
+Hasło: qwerty1234
+
+01. Akademia Nauk Technicznych — Kraków
+----------------------------------------------------------------
+KIEROWNIK
+Login: kierownik.ant@ekonferent.test
+Hasło: Kierownik123
+
+PRACOWNIK
+Login: pracownik1.ant@ekonferent.test
+Hasło: Pracownik123
+
+02. Wyższa Szkoła Biznesu i Zarządzania — Warszawa
+----------------------------------------------------------------
+KIEROWNIK
+Login: kierownik.wsbiz@ekonferent.test
+Hasło: Kierownik123
+
+PRACOWNIK
+Login: pracownik1.wsbiz@ekonferent.test
+Hasło: Pracownik123
+
+03. Podhalańska Akademia Informatyki — Nowy Targ
+----------------------------------------------------------------
+KIEROWNIK
+Login: kierownik.pai@ekonferent.test
+Hasło: Kierownik123
+
+PRACOWNIK
+Login: pracownik1.pai@ekonferent.test
+Hasło: Pracownik123
+
+04. Hotel Grand Aurora ***** — Zakopane
+----------------------------------------------------------------
+KIEROWNIK
+Login: kierownik.aurora@ekonferent.test
+Hasło: Kierownik123
+
+PRACOWNIK
+Login: pracownik1.aurora@ekonferent.test
+Hasło: Pracownik123
+
+05. Hotel Bursztynowy Pałac **** — Gdańsk
+----------------------------------------------------------------
+KIEROWNIK
+Login: kierownik.bursztyn@ekonferent.test
+Hasło: Kierownik123
+
+PRACOWNIK
+Login: pracownik1.bursztyn@ekonferent.test
+Hasło: Pracownik123
+
+06. Hotel Panorama Resort **** — Wisła
+----------------------------------------------------------------
+KIEROWNIK
+Login: kierownik.panorama@ekonferent.test
+Hasło: Kierownik123
+
+PRACOWNIK
+Login: pracownik1.panorama@ekonferent.test
+Hasło: Pracownik123
+
+07. SilverCore Technologies Sp. z o.o. — Wrocław
+----------------------------------------------------------------
+KIEROWNIK
+Login: kierownik.silvercore@ekonferent.test
+Hasło: Kierownik123
+
+PRACOWNIK
+Login: pracownik1.silvercore@ekonferent.test
+Hasło: Pracownik123
+
+08. Nexora Software Solutions Sp. z o.o. — Kraków
+----------------------------------------------------------------
+KIEROWNIK
+Login: kierownik.nexora@ekonferent.test
+Hasło: Kierownik123
+
+PRACOWNIK
+Login: pracownik1.nexora@ekonferent.test
+Hasło: Pracownik123
+
+09. Vektor Automotive Polska Sp. z o.o. — Katowice
+----------------------------------------------------------------
+KIEROWNIK
+Login: kierownik.vektor@ekonferent.test
+Hasło: Kierownik123
+
+PRACOWNIK
+Login: pracownik1.vektor@ekonferent.test
+Hasło: Pracownik123
+
+10. Nordline Logistics S.A. — Poznań
+----------------------------------------------------------------
+KIEROWNIK
+Login: kierownik.nordline@ekonferent.test
+Hasło: Kierownik123
+
+PRACOWNIK
+Login: pracownik1.nordline@ekonferent.test
+Hasło: Pracownik123
+
+11. Optima Finance Group S.A. — Warszawa
+----------------------------------------------------------------
+KIEROWNIK
+Login: kierownik.optima@ekonferent.test
+Hasło: Kierownik123
+
+PRACOWNIK
+Login: pracownik1.optima@ekonferent.test
+Hasło: Pracownik123
+
+12. Centrum Konferencyjne Royal Expo — Łódź
+----------------------------------------------------------------
+KIEROWNIK
+Login: kierownik.royal@ekonferent.test
+Hasło: Kierownik123
+
+PRACOWNIK
+Login: pracownik1.royal@ekonferent.test
+Hasło: Pracownik123
+
+13. Centrum Kultury Harmonia — Rzeszów
+----------------------------------------------------------------
+KIEROWNIK
+Login: kierownik.harmonia@ekonferent.test
+Hasło: Kierownik123
+
+PRACOWNIK
+Login: pracownik1.harmonia@ekonferent.test
+Hasło: Pracownik123
+
+14. Medivita Centrum Medyczne — Lublin
+----------------------------------------------------------------
+KIEROWNIK
+Login: kierownik.medivita@ekonferent.test
+Hasło: Kierownik123
+
+PRACOWNIK
+Login: pracownik1.medivita@ekonferent.test
+Hasło: Pracownik123
+
+15. Instytut Nowoczesnych Technologii — Gliwice
+----------------------------------------------------------------
+KIEROWNIK
+Login: kierownik.int@ekonferent.test
+Hasło: Kierownik123
+
+PRACOWNIK
+Login: pracownik1.int@ekonferent.test
+Hasło: Pracownik123
+
+OUTSIDER — KLIENT ZEWNĘTRZNY
+----------------------------------------------------------------
+Login: gosc1@ekonferent.test
+Hasło: Gosc123456
+
+15 placówek, 30 kont kierowników i pracowników, 1 admin i 1 outsider.
+Nie publikować pliku ani haseł w publicznym repozytorium.

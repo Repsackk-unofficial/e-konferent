@@ -1,0 +1,225 @@
+E-KONFERENT - KONTA TESTOWE
+Dane wyłącznie do testów lokalnych.
+
+========================================
+AKADEMIA NAUK TECHNICZNYCH
+Kraków
+========================================
+
+Login: kierownik.ant@ekonferent.test
+Hasło: Kierownik123
+
+Login: pracownik1.ant@ekonferent.test
+Hasło: Pracownik123
+
+Login: pracownik2.ant@ekonferent.test
+Hasło: Pracownik123
+
+========================================
+WYŻSZA SZKOŁA BIZNESU I ZARZĄDZANIA
+Warszawa
+========================================
+
+Login: kierownik.wsbiz@ekonferent.test
+Hasło: Kierownik123
+
+Login: pracownik1.wsbiz@ekonferent.test
+Hasło: Pracownik123
+
+Login: pracownik2.wsbiz@ekonferent.test
+Hasło: Pracownik123
+
+========================================
+PODHALAŃSKA AKADEMIA INFORMATYKI
+Nowy Targ
+========================================
+
+Login: kierownik.pai@ekonferent.test
+Hasło: Kierownik123
+
+Login: pracownik1.pai@ekonferent.test
+Hasło: Pracownik123
+
+Login: pracownik2.pai@ekonferent.test
+Hasło: Pracownik123
+
+========================================
+HOTEL GRAND AURORA *****
+Zakopane
+========================================
+
+Login: kierownik.aurora@ekonferent.test
+Hasło: Kierownik123
+
+Login: pracownik1.aurora@ekonferent.test
+Hasło: Pracownik123
+
+Login: pracownik2.aurora@ekonferent.test
+Hasło: Pracownik123
+
+========================================
+HOTEL BURSZTYNOWY PAŁAC ****
+Gdańsk
+========================================
+
+Login: kierownik.bursztyn@ekonferent.test
+Hasło: Kierownik123
+
+Login: pracownik1.bursztyn@ekonferent.test
+Hasło: Pracownik123
+
+Login: pracownik2.bursztyn@ekonferent.test
+Hasło: Pracownik123
+
+========================================
+HOTEL PANORAMA RESORT ****
+Wisła
+========================================
+
+Login: kierownik.panorama@ekonferent.test
+Hasło: Kierownik123
+
+Login: pracownik1.panorama@ekonferent.test
+Hasło: Pracownik123
+
+Login: pracownik2.panorama@ekonferent.test
+Hasło: Pracownik123
+
+========================================
+SILVERCORE TECHNOLOGIES SP. Z O.O.
+Wrocław
+========================================
+
+Login: kierownik.silvercore@ekonferent.test
+Hasło: Kierownik123
+
+Login: pracownik1.silvercore@ekonferent.test
+Hasło: Pracownik123
+
+Login: pracownik2.silvercore@ekonferent.test
+Hasło: Pracownik123
+
+========================================
+NEXORA SOFTWARE SOLUTIONS SP. Z O.O.
+Kraków
+========================================
+
+Login: kierownik.nexora@ekonferent.test
+Hasło: Kierownik123
+
+Login: pracownik1.nexora@ekonferent.test
+Hasło: Pracownik123
+
+Login: pracownik2.nexora@ekonferent.test
+Hasło: Pracownik123
+
+========================================
+VEKTOR AUTOMOTIVE POLSKA SP. Z O.O.
+Katowice
+========================================
+
+Login: kierownik.vektor@ekonferent.test
+Hasło: Kierownik123
+
+Login: pracownik1.vektor@ekonferent.test
+Hasło: Pracownik123
+
+Login: pracownik2.vektor@ekonferent.test
+Hasło: Pracownik123
+
+========================================
+NORDLINE LOGISTICS S.A.
+Poznań
+========================================
+
+Login: kierownik.nordline@ekonferent.test
+Hasło: Kierownik123
+
+Login: pracownik1.nordline@ekonferent.test
+Hasło: Pracownik123
+
+Login: pracownik2.nordline@ekonferent.test
+Hasło: Pracownik123
+
+========================================
+OPTIMA FINANCE GROUP S.A.
+Warszawa
+========================================
+
+Login: kierownik.optima@ekonferent.test
+Hasło: Kierownik123
+
+Login: pracownik1.optima@ekonferent.test
+Hasło: Pracownik123
+
+Login: pracownik2.optima@ekonferent.test
+Hasło: Pracownik123
+
+========================================
+CENTRUM KONFERENCYJNE ROYAL EXPO
+Łódź
+========================================
+
+Login: kierownik.royal@ekonferent.test
+Hasło: Kierownik123
+
+Login: pracownik1.royal@ekonferent.test
+Hasło: Pracownik123
+
+Login: pracownik2.royal@ekonferent.test
+Hasło: Pracownik123
+
+========================================
+CENTRUM KULTURY HARMONIA
+Rzeszów
+========================================
+
+Login: kierownik.harmonia@ekonferent.test
+Hasło: Kierownik123
+
+Login: pracownik1.harmonia@ekonferent.test
+Hasło: Pracownik123
+
+Login: pracownik2.harmonia@ekonferent.test
+Hasło: Pracownik123
+
+========================================
+MEDIVITA CENTRUM MEDYCZNE
+Lublin
+========================================
+
+Login: kierownik.medivita@ekonferent.test
+Hasło: Kierownik123
+
+Login: pracownik1.medivita@ekonferent.test
+Hasło: Pracownik123
+
+Login: pracownik2.medivita@ekonferent.test
+Hasło: Pracownik123
+
+========================================
+INSTYTUT NOWOCZESNYCH TECHNOLOGII
+Gliwice
+========================================
+
+Login: kierownik.int@ekonferent.test
+Hasło: Kierownik123
+
+Login: pracownik1.int@ekonferent.test
+Hasło: Pracownik123
+
+Login: pracownik2.int@ekonferent.test
+Hasło: Pracownik123
+
+========================================
+OUTSIDERZY
+========================================
+
+Login: gosc1@ekonferent.test
+Hasło: Gosc123456
+
+Login: gosc2@ekonferent.test
+Hasło: Gosc123456
+
+Login: gosc3@ekonferent.test
+Hasło: Gosc123456
