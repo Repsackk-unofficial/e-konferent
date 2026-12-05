@@ -514,7 +514,7 @@ async function showOrders() {
 }
 async function showAdmin() {
 
-    app.innerHTML = '<h1>Facility management</h1><p>Configure resources and accounts.</p><div class="actions" id="tools"></div><h2>Facilities</h2>' + facilities.filter(f => can(f.id)).map(f => `<div class="line">${esc(f.name)} <span>${esc(f.address)}</span></div>`).join('') + '<h2>Users</h2>';
+    app.innerHTML = '<h1>Facility management</h1><p>Configure resources and accounts.</p><div class="actions" id="tools"></div><h2>Facilities</h2>' + '<div id="manage-facilities"></div><h2>Users</h2><div id="manage-users"></div>';
     let tools = $('#tools');
     let actions = [['Add room', '/rooms', facilityField() + field('name', 'Room name') + field('capacity', 'Capacity', 'number') + roomSpecs() + field('description', 'Description') + field('public', 'Public', 'checkbox')], ['Add equipment', '/equipment', roomField() + field('name', 'Name') + field('inventory_no', 'Inventory number') + field('mobile', 'Portable', 'checkbox')], ['Add service', '/services', facilityField() + field('name', 'Service name') + field('price', 'Price (PLN)', 'number')], ['Add user', '/users', facilityField() + field('name', 'Full name') + field('email', 'E-mail', 'email') + field('password', 'Password', 'password') + select('role', 'Role', me.role === 'admin' ? [['manager', 'Facility manager'], ['employee', 'Employee']] : [['employee', 'Employee']])]];
     if (me.role === 'admin')
@@ -526,8 +526,67 @@ async function showAdmin() {
             modal.close();
             await view(page);
         }), 'primary'));
-    for (let u of await api('/users'))
-        app.insertAdjacentHTML('beforeend', `<div class="line"><span>${esc(u.name)} · ${esc(u.email)}</span>${esc(labels[u.role])}</div>`);
+    const facilityList = $('#manage-facilities');
+    const userList = $('#manage-users');
+    for (const f of facilities.filter(f => can(f.id))) {
+        const row = document.createElement('div');
+        row.className = 'card line';
+        row.innerHTML = `<div><strong>${esc(f.name)}</strong><p>${esc(f.address)}</p></div>`;
+        const controls = document.createElement('div');
+        controls.className = 'actions';
+        controls.append(button('Edit', () => {
+            const editor = form(open('Edit facility'), field('name', 'Name') + field('address', 'Address').replace('required', ''), async b => {
+                await api('/facilities/' + f.id, 'PATCH', b);
+                modal.close();
+                await view(page);
+            });
+            editor.elements.name.value = f.name;
+            editor.elements.address.value = f.address || '';
+        }));
+        if (me.role === 'admin') controls.append(button('Delete', async () => {
+            if (!confirm('Delete ' + f.name + ' and its rooms, equipment and services? Accounts and booking history must be absent.')) return;
+            await api('/facilities/' + f.id, 'DELETE');
+            await view(page);
+        }));
+        row.append(controls);
+        facilityList.append(row);
+    }
+    for (const u of await api('/users')) {
+        const row = document.createElement('div');
+        row.className = 'card line';
+        row.innerHTML = `<div><strong>${esc(u.name)}</strong><p>${esc(u.email)} · ${esc(labels[u.role])} · ${esc(facilities.find(f => f.id === u.facility_id)?.name || '—')}</p></div>`;
+        const allowed = u.id !== me.id && u.role !== 'admin' && (me.role === 'admin' || (u.role === 'employee' && can(u.facility_id)));
+        if (allowed) {
+            const controls = document.createElement('div');
+            controls.className = 'actions';
+            controls.append(button('Edit', () => {
+                const roleFields = me.role === 'admin' ? select('role', 'Role', [['manager','Facility manager'],['employee','Employee'],['outsider','External customer']]) + select('facility_id', 'Facility', [['','No facility'], ...facilities.map(f => [f.id,f.name])]) : '';
+                const editor = form(open('Edit user'), field('name','Full name') + field('email','E-mail','email') + field('password','New password (leave blank to keep current)','password').replace('required','') + roleFields, async b => {
+                    await api('/users/' + u.id, 'PATCH', b);
+                    modal.close();
+                    await view(page);
+                });
+                editor.elements.name.value = u.name;
+                editor.elements.email.value = u.email;
+                if (me.role === 'admin') {
+                    editor.elements.role.value = u.role;
+                    editor.elements.facility_id.value = u.facility_id ?? '';
+                    const toggle = () => {
+                        editor.elements.facility_id.disabled = editor.elements.role.value === 'outsider';
+                    };
+                    editor.elements.role.addEventListener('change', toggle);
+                    toggle();
+                }
+            }));
+            controls.append(button('Delete', async () => {
+                if (!confirm('Delete account ' + u.email + '? Accounts with booking history cannot be deleted.')) return;
+                await api('/users/' + u.id, 'DELETE');
+                await view(page);
+            }));
+            row.append(controls);
+        }
+        userList.append(row);
+    }
 }
 async function showDashboard() {
     const [bookings, equipment] = await Promise.all([api('/reservations'), api('/equipment-summary')]);

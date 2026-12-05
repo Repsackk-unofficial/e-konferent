@@ -212,6 +212,110 @@ route('post', '/users', async (r) => {
         throw err('Invalid role or password');
     return q('INSERT INTO users(name,email,password_hash,role,facility_id) VALUES($1,$2,$3,$4,$5) RETURNING id', [b.name, b.email.toLowerCase(), await bcrypt.hash(b.password, 12), b.role, b.facility_id]);
 });
+// Facility and user management.
+const managementId = value => {
+    const id = Number(value);
+    if (!Number.isSafeInteger(id) || id <= 0) throw err('Invalid ID');
+    return id;
+};
+const requiredText = (value, label) => {
+    if (typeof value !== 'string' || !value.trim() || value.trim().length > 250)
+        throw err(label + ' is required (max. 250 characters)');
+    return value.trim();
+};
+async function managementTransaction(action) {
+    const client = await db.connect();
+    try {
+        await client.query('BEGIN');
+        const result = await action(client);
+        await client.query('COMMIT');
+        return result;
+    } catch (error) {
+        await client.query('ROLLBACK');
+        if (error.code === '23503')
+            throw err('Cannot delete: this record has related data or booking history.', 409);
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+route('patch', '/facilities/:id', async r => {
+    const id = managementId(r.params.id);
+    requireScope(r.u, id);
+    const name = requiredText(r.body.name, 'Facility name');
+    const address = String(r.body.address ?? '').trim();
+    if (address.length > 500) throw err('Address is too long');
+    const [facility] = await q('UPDATE facilities SET name=$2,address=$3 WHERE id=$1 RETURNING *', [id, name, address]);
+    if (!facility) throw err('Facility not found', 404);
+    return facility;
+});
+route('delete', '/facilities/:id', async r => {
+    if (r.u.role !== 'admin') throw err('Permission denied', 403);
+    const id = managementId(r.params.id);
+    return managementTransaction(async client => {
+        const { rows } = await client.query('SELECT id FROM facilities WHERE id=$1 FOR UPDATE', [id]);
+        if (!rows.length) throw err('Facility not found', 404);
+        // Never delete accounts or booking history implicitly.
+        const { rows: [dependencies] } = await client.query(`SELECT
+            EXISTS(SELECT 1 FROM users WHERE facility_id=$1) AS accounts,
+            EXISTS(SELECT 1 FROM reservations r JOIN rooms s ON s.id=r.room_id WHERE s.facility_id=$1) AS bookings,
+            EXISTS(SELECT 1 FROM equipment_bookings b JOIN equipment e ON e.id=b.equipment_id JOIN rooms s ON s.id=e.room_id WHERE s.facility_id=$1) AS equipment_bookings,
+            EXISTS(SELECT 1 FROM service_orders o JOIN services s ON s.id=o.service_id WHERE s.facility_id=$1) AS orders`, [id]);
+        if (dependencies.accounts) throw err('Remove or reassign facility users first.', 409);
+        if (dependencies.bookings || dependencies.equipment_bookings || dependencies.orders)
+            throw err('Cannot delete a facility with booking or order history.', 409);
+        await client.query('DELETE FROM equipment WHERE room_id IN (SELECT id FROM rooms WHERE facility_id=$1)', [id]);
+        await client.query('DELETE FROM services WHERE facility_id=$1', [id]);
+        await client.query('DELETE FROM rooms WHERE facility_id=$1', [id]);
+        await client.query('DELETE FROM facilities WHERE id=$1', [id]);
+        return { ok: true };
+    });
+});
+function authorizeUserManagement(actor, target) {
+    if (!target) throw err('User not found', 404);
+    if (target.role === 'admin' || target.id === actor.id)
+        throw err('Administrator and own accounts are protected.', 403);
+    if (actor.role === 'admin') return;
+    if (actor.role !== 'manager' || target.role !== 'employee' || target.facility_id !== actor.facility_id)
+        throw err('Permission denied', 403);
+}
+route('patch', '/users/:id', async r => {
+    if (!manage(r.u)) throw err('Permission denied', 403);
+    const id = managementId(r.params.id);
+    const name = requiredText(r.body.name, 'Name');
+    const email = requiredText(r.body.email, 'Email').toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw err('Invalid email');
+    const password = r.body.password;
+    if (password !== undefined && typeof password !== 'string') throw err('Invalid password');
+    if (password && (password.length < 12 || Buffer.byteLength(password) > 72))
+        throw err('Password must have at least 12 characters and at most 72 bytes');
+    const hash = password ? await bcrypt.hash(password, 12) : null;
+    return managementTransaction(async client => {
+        const { rows: [target] } = await client.query('SELECT * FROM users WHERE id=$1 FOR UPDATE', [id]);
+        authorizeUserManagement(r.u, target);
+        const role = r.u.role === 'admin' ? (r.body.role ?? target.role) : target.role;
+        if (!['manager', 'employee', 'outsider'].includes(role)) throw err('Invalid role');
+        const facilityId = role === 'outsider' ? null : managementId(r.u.role === 'admin' ? (r.body.facility_id ?? target.facility_id) : target.facility_id);
+        if (facilityId !== null) {
+            const { rowCount } = await client.query('SELECT id FROM facilities WHERE id=$1 FOR KEY SHARE', [facilityId]);
+            if (!rowCount) throw err('Facility not found', 404);
+        }
+        const { rows: [updated] } = await client.query('UPDATE users SET name=$2,email=$3,role=$4,facility_id=$5,password_hash=COALESCE($6,password_hash) WHERE id=$1 RETURNING id,name,email,role,facility_id', [id,name,email,role,facilityId,hash]);
+        return updated;
+    });
+});
+route('delete', '/users/:id', async r => {
+    if (!manage(r.u)) throw err('Permission denied', 403);
+    const id = managementId(r.params.id);
+    return managementTransaction(async client => {
+        const { rows: [target] } = await client.query('SELECT * FROM users WHERE id=$1 FOR UPDATE', [id]);
+        authorizeUserManagement(r.u, target);
+        const { rows: [history] } = await client.query('SELECT EXISTS(SELECT 1 FROM reservations WHERE user_id=$1) OR EXISTS(SELECT 1 FROM equipment_bookings WHERE user_id=$1) AS present', [id]);
+        if (history.present) throw err('Cannot delete a user with booking history.', 409);
+        await client.query('DELETE FROM users WHERE id=$1', [id]);
+        return { ok: true };
+    });
+});
 route('get', '/rooms', async (r) => {
 
     await expire();
