@@ -29,10 +29,31 @@ dashboardStyle.textContent += `
 .room-schedule-preview .schedule-entry small { display:block; margin-top:4px; }
 @media(max-width:760px){.availability-overview{grid-template-columns:1fr}.availability-chart{justify-content:flex-start}}
 `;
+dashboardStyle.textContent += `
+.room-cover {position:relative;overflow:hidden;}
+.custom-room-cover {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+.room-cover .tag {position:relative;z-index:1;}
+.facility-brand {display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+.facility-logo {width:48px;height:48px;object-fit:contain;background:#fff;border:1px solid var(--line,#dce4ef);border-radius:10px;padding:4px;}
+.brand-preview .facility-logo {width:100px;height:100px;}
+.photo-manager-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:12px 0;}
+.managed-photo {display:block;width:100%;height:130px;object-fit:cover;border-radius:8px;}
+.issue-card {margin-bottom:12px;}
+.issue-description {white-space:pre-wrap;overflow-wrap:anywhere;}
+.issue-status {padding:6px 12px;border-radius:20px;font-size:12px;font-weight:600;background:#64748b25;}
+.issue-status.open {color:#b45309;background:#f59e0b20;}
+.issue-status.in_progress {color:var(--blue,#2563eb);background:#438eff20;}
+.issue-status.resolved {color:#15803d;background:#22c55e20;}
+[data-theme=dark] .issue-status.open{color:#fbbf24;}
+[data-theme=dark] .issue-status.resolved{color:#4ade80;}
+textarea {width:100%;padding:12px;border-radius:8px;background:var(--surface,#fff);color:var(--ink,#172033);border:1px solid var(--line,#dce4ef);font:inherit;resize:vertical;}
+.inventory-table-wrap {overflow:auto;}
+`;
 document.head.append(dashboardStyle);
 const $ = s => document.querySelector(s),
     app = $('#app'),
     modal = $('#modal');
+let branding = [];
 let me,
     rooms = [],
     facilities = [],
@@ -131,7 +152,7 @@ const button = (text, action, cl = 'secondary') => {
 const field = (n, l, t = 'text') => `<label>${l}<input name="${n}" type="${t}" ${t === 'number' ? 'step="any"' : ''} ${t === 'checkbox' ? '' : 'required'}></label>`;
 const roomSpecs = () => field('area_m2', 'Floor area (m²)', 'number') + field('ceiling_m', 'Ceiling height (m)', 'number') + field('floor_label', 'Floor') + field('room_type', 'Room type') + field('amenities', 'Amenities').replace('required', '');
 const specs = r => `<div class="room-specs"><div><small>Capacity</small><strong>${esc(r.capacity)} people</strong></div><div><small>Floor area</small><strong>${esc(r.area_m2 ?? '—')} m²</strong></div><div><small>Height</small><strong>${esc(r.ceiling_m ?? '—')} m</strong></div><div><small>Floor</small><strong>${esc(r.floor_label || '—')}</strong></div></div><div class="amenities">${(r.amenities || '').split(',').filter(Boolean).map(a => `<span>${esc(a.trim())}</span>`).join('')}</div>`;
-const icons = {dashboard:'home',calendar:'calendar',rooms:'grid',reservations:'check',equipment:'monitor',orders:'layers',admin:'settings',reports:'calendar'};
+const icons = {dashboard:'home',calendar:'calendar',rooms:'grid',reservations:'check',equipment:'monitor',orders:'layers',admin:'settings',reports:'calendar',maintenance:'settings',audit:'check'};
 const paths = {home:'M3 10 12 3 21 10 V21 H15 V14 H9 V21 H3 Z',calendar:'M4 5H20V21H4Z M4 10H20 M8 3V7 M16 3V7',grid:'M3 3H10V10H3Z M14 3H21V10H14Z M3 14H10V21H3Z M14 14H21V21H14Z',check:'M4 5H20V21H4Z M4 10H20 M8 15L11 18 16 13',monitor:'M3 4H21V17H3Z M12 17V21 M7 21H17',layers:'M12 3L22 8 12 13 2 8Z M2 12L12 17 22 12 M2 16L12 21 22 16',settings:'M12 3V6 M12 18V21 M3 12H6 M18 12H21 M5 5L7 7 M17 17L19 19 M19 5L17 7 M7 17L5 19 M12 7A5 5 0 1 0 12 17A5 5 0 1 0 12 7',building:'M4 21V5H15V21 M15 10H20V21 M2 21H22 M8 9H11 M8 13H11 M8 17H11'};
 const icon = name => `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name] || paths.grid}"/></svg>`;
 const select = (n, l, opts) => `<label>${l}<select name="${n}" required>${opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>`;
@@ -220,7 +241,7 @@ async function showNotificationCenter() {
     $('#notification-actions').append(button('Mark all as read',async()=>{
         await api('/notifications/read','POST',{keys:notificationItems.filter(n=>!n.read).map(n=>n.key)});
         await showNotificationCenter();
-    }),button('View reservations',async()=>{modal.close();await view('reservations','');}));
+    }),button('View reservations',async()=>{modal.close();await view('reservations','');}),button('Maintenance',async()=>{modal.close();await view('maintenance','');}));
 }
 notificationToggle.onclick = run(showNotificationCenter);
 setInterval(()=>{if(me) void refreshNotifications();},30000);
@@ -267,9 +288,9 @@ async function boot() {
 
     $('#sidebar').hidden = false;
     $('#identity').textContent = me.name + ' / ' + labels[me.role];
-    let items = [['dashboard', 'Dashboard'], ['calendar', 'Calendar'], ['rooms', 'Rooms & schedules'], ['reservations', 'Reservations'], ['equipment', 'Equipment'], ['orders', 'Services & orders']];
+    let items = [['dashboard', 'Dashboard'], ['calendar', 'Calendar'], ['rooms', 'Rooms & schedules'], ['reservations', 'Reservations'], ['equipment', 'Equipment'], ['orders', 'Services & orders'], ['maintenance','Maintenance']];
     if (manager())
-        items.push(['reports', 'Reports & analytics'], ['admin', 'Management']);
+        items.push(['reports', 'Reports & analytics'], ['audit','Activity log'], ['admin', 'Management']);
     $('#nav').replaceChildren(...items.map(([id, n]) => {
         const b = button(n, () => view(id, ''), '');
         b.dataset.page = id;
@@ -290,7 +311,7 @@ async function view(id, filter = id === page ? viewFilter : '') {
 
     page = id;
     document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.page === id));
-    [rooms, facilities] = await Promise.all([api('/rooms'), api('/facilities')]);
+    [rooms, facilities, branding] = await Promise.all([api('/rooms'), api('/facilities'), api('/branding')]);
     app.innerHTML = '';
     window.scrollTo(0, 0);
     if (id === 'dashboard')
@@ -314,13 +335,15 @@ async function view(id, filter = id === page ? viewFilter : '') {
         await showEquipment();
     if (id === 'orders')
         await showOrders();
+    if (id === 'maintenance') await showMaintenance();
+    if (id === 'audit' && manager()) await showAudit();
     if (id === 'reports' && manager())
         await showReports();
     if (id === 'admin' && manager())
         await showAdmin();
     if (id === 'facilities') {
         app.innerHTML = '<h1>Facilities</h1><p>Browse available locations.</p><div class="grid" id="facility-directory"></div>';
-        for (const f of facilities) { const c = document.createElement('article'); c.className='card'; c.innerHTML=`<h3>${esc(f.name)}</h3><p>${esc(f.address)}</p><p>${rooms.filter(r=>r.facility_id===f.id).length} visible rooms</p>`; c.append(button('View rooms',async()=>{await view('rooms',''); $('#search').value=f.name; $('#search').dispatchEvent(new Event('input'));})); $('#facility-directory').append(c); }
+        for (const f of facilities) { const c = document.createElement('article'); c.className='card'; c.innerHTML=`${facilityLogo(f.id)}<h3>${esc(f.name)}</h3><p>${esc(f.address)}</p><p>${rooms.filter(r=>r.facility_id===f.id).length} visible rooms</p>`; c.append(button('View rooms',async()=>{await view('rooms',''); $('#search').value=f.name; $('#search').dispatchEvent(new Event('input'));})); $('#facility-directory').append(c); }
     }
 }
 // Two-step room editor. Equipment is staged locally until the room is saved.
@@ -409,6 +432,7 @@ async function roomEditor(room = null) {
         switchTab(false);
         editor.requestSubmit();
     }, 'primary'), button('Cancel', () => modal.close()));
+    if (room) footer.append(button('Manage gallery',()=>managePhotos(room)));
     root.append(footer);
     switchTab(false);
 }
@@ -471,11 +495,11 @@ function showRooms() {
         for (const r of filtered) {
             const c = document.createElement('article');
             c.className = 'card';
-            c.innerHTML = `<div class="room-cover">${icon("building")}${tag(r.status)}</div><div class="room-type">${esc(r.room_type)}</div><h3>${esc(r.name)}</h3><p>${esc(r.facility)}</p>${specs(r)}<details class="equipment-preview booking-fold"><summary>Working equipment</summary><ul>${(r.equipment_summary || []).map(e => `<li>${esc(e.name)} <b>× ${esc(e.quantity)}</b></li>`).join('') || '<li>No equipment registered</li>'}</ul></details><p>${esc(r.description)}</p><div class="actions"></div>`;
+            c.innerHTML = `<div class="room-cover">${r.cover_photo_id?`<img class="custom-room-cover" src="/api/rooms/${Number(r.id)}/photos/${Number(r.cover_photo_id)}" alt="${esc(r.name)}" loading="lazy">`:icon("building")}${tag(r.status)}</div><div class="room-type">${esc(r.room_type)}</div><h3>${esc(r.name)}</h3><div class="facility-brand">${facilityLogo(r.facility_id)}<p>${esc(r.facility)}</p></div>${specs(r)}<details class="equipment-preview booking-fold"><summary>Working equipment</summary><ul>${(r.equipment_summary || []).map(e => `<li>${esc(e.name)} <b>× ${esc(e.quantity)}</b></li>`).join('') || '<li>No equipment registered</li>'}</ul></details><p>${esc(r.description)}</p><div class="actions"></div>`;
             const actions = c.lastChild;
             c.insertBefore(roomSchedulePreview(r), actions);
             actions.append(button('Schedule & booking', () => roomDetail(r), 'primary'));
-            if (can(r.facility_id)) actions.append(button('Edit', () => roomEditor(r)), button(r.enabled ? 'Disable' : 'Enable', async () => {
+            if (can(r.facility_id)) actions.append(button('Photos',()=>managePhotos(r)),button('Edit', () => roomEditor(r)), button(r.enabled ? 'Disable' : 'Enable', async () => {
                 await api('/rooms/' + r.id, 'PATCH', {enabled: !r.enabled});
                 await view(page);
             }));
@@ -491,22 +515,22 @@ function showRooms() {
     draw();
 }
 // Ilustracje poglądowe, nie fotografie rzeczywistych pomieszczeń.
-function roomGallery(r) {
+function roomGallery(r, photos = []) {
     const large = /aula|bankiet|targow|widowisk|auditorium|banquet|exhibition|theatre/i.test(r.room_type);
     const lab = /laboratorium|szkoleniow|wykładow|laboratory|training|lecture/i.test(r.room_type);
     const type = large ? 'auditorium' : lab ? 'classroom' : 'meeting';
-    const pictures = [
+    const pictures = photos.length ? photos.map(p=>['/api/rooms/'+r.id+'/photos/'+p.id, p.caption || 'Room photo']) : [
         ['assets/gallery/' + type + '.svg', 'Interior illustration'],
         ['assets/gallery/' + type + '-plan.svg', 'Layout plan'],
         ['assets/conference.webp', 'Conference inspiration']
     ];
-    return `<section class="room-gallery" aria-label="Illustrative gallery">
-        <img class="gallery-main" src="${pictures[0][0]}" alt="${pictures[0][1]}" loading="lazy">
+    return `<section class="room-gallery" aria-label="Room gallery">
+        <img class="gallery-main" src="${pictures[0][0]}" alt="${esc(pictures[0][1])}" loading="lazy">
         <div class="gallery-thumbs">${pictures.map(([src, label], i) => `
-            <button type="button" class="gallery-thumb" data-src="${src}" data-label="${label}" aria-pressed="${i === 0}">
-                <img src="${src}" alt="" loading="lazy"><span>${label}</span>
+            <button type="button" class="gallery-thumb" data-src="${src}" data-label="${esc(label)}" aria-pressed="${i === 0}">
+                <img src="${src}" alt="" loading="lazy"><span>${esc(label)}</span>
             </button>`).join('')}</div>
-        <small>Illustrative images only; not photos of the actual room.</small>
+        <small>${photos.length?'Photos supplied by facility management.':'Illustrative images only; not photos of the actual room.'}</small>
     </section>`;
 }
 function bindGallery(root) {
@@ -525,22 +549,24 @@ const money = value => new Intl.NumberFormat('en-GB', { style: 'currency', curre
 async function roomDetail(r) {
     const root = open(r.name);
     root.innerHTML += '<p>Loading details…</p>';
-    const [schedule, equipment, services] = await Promise.all([
+    const [schedule, equipment, services, photos] = await Promise.all([
         api('/rooms/' + r.id + '/schedule'),
         api('/rooms/' + r.id + '/equipment'),
-        api('/rooms/' + r.id + '/services')
+        api('/rooms/' + r.id + '/services'),
+        api('/rooms/' + r.id + '/photos')
     ]);
     root.innerHTML = `<h2>${esc(r.name)}</h2>
         <p class="muted">${esc(r.facility)} · ${esc(r.room_type)}</p>
-        ${roomGallery(r)}${specs(r)}<p>${esc(r.description)}</p>
+        ${facilityLogo(r.facility_id)}${roomGallery(r, photos)}${specs(r)}<p>${esc(r.description)}</p>
         <details class="booking-fold"><summary>Upcoming bookings <span>${schedule.length}</span></summary>
             <div class="fold-content">${schedule.map(x => `<div class="line"><span>${esc(x.title)}<br>${fmt(x.start_at)} – ${fmt(x.end_at)}</span>${tag(x.status)}</div>`).join('') || '<p>No bookings</p>'}</div>
         </details>
         <details class="booking-fold"><summary>Room equipment <span>${equipment.length} items</span></summary>
             <div class="fold-content"><input class="equipment-search" placeholder="Search equipment or inventory number" aria-label="Search equipment">
-            <div class="equipment-scroll">${equipment.map(e => `<div class="line equipment-item"><span>${esc(e.name)}<small>${esc(e.inventory_no)}</small></span>${tag(e.current_status)}</div>`).join('') || '<p>No equipment</p>'}</div></div>
+            <div class="equipment-scroll">${equipment.map(e => `<div class="line equipment-item" data-equipment-id="${e.id}"><span>${esc(e.name)}<small>${esc(e.inventory_no)}</small></span>${tag(e.current_status)}</div>`).join('') || '<p>No equipment</p>'}</div></div>
         </details>`;
     bindGallery(root);
+    for (const e of equipment) root.querySelector(`[data-equipment-id="${e.id}"]`)?.append(button('Report issue',()=>reportIssue(e,r,()=>roomDetail(r))));
     const search = root.querySelector('.equipment-search');
     search.oninput = () => {
         const term = search.value.toLowerCase();
@@ -700,7 +726,7 @@ async function showEquipment() {
     status.value = viewFilter;
     for (const [key,label] of conditions) {
         const tile = button('', () => { status.value = key; viewFilter = key; index = 0; draw(); }, 'card kpi dashboard-link');
-        tile.innerHTML = `<span>${label}</span><strong class="metric">${devices.filter(({e})=>matches(e,key)).length}</strong><small>View equipment →</small>`;
+        tile.innerHTML = `<span>${esc(label)}</span><strong class="metric">${devices.filter(({e})=>matches(e,key)).length}</strong><small>View equipment →</small>`;
         $('#inventory-stats').append(tile);
     }
     function draw() {
@@ -714,6 +740,7 @@ async function showEquipment() {
             const tr = document.createElement('tr');
             tr.innerHTML = `<td><strong>${esc(e.name)}</strong></td><td>${esc(e.inventory_no)}</td><td>${esc(r.facility)}<br><small>${esc(r.name)}</small></td><td>${e.mobile?'Portable':'Fixed'}</td><td>${tag(e.current_status)}</td><td></td>`;
             if (e.mobile && e.status === 'available' && r.enabled) tr.lastChild.append(button('Borrow', () => form(open(e.name),times(),async b=>{ await api('/equipment/'+e.id+'/book','POST',b); modal.close(); await view(page); })));
+            tr.lastChild.append(button('Report issue',()=>reportIssue(e,r,()=>view('equipment',viewFilter))));
             if (can(r.facility_id)) tr.lastChild.append(button('Change status', () => { const editor = form(open(e.name),select('status','Condition',['available','broken','service','retired'].map(s=>[s,labels[s]])),async b=>{ await api('/equipment/'+e.id,'PATCH',b); modal.close(); await view(page); }); editor.elements.status.value=e.status; }));
             list.append(tr);
         }
@@ -789,9 +816,10 @@ async function showAdmin() {
     for (const f of facilities.filter(f => can(f.id))) {
         const row = document.createElement('div');
         row.className = 'card line';
-        row.innerHTML = `<div><strong>${esc(f.name)}</strong><p>${esc(f.address)}</p></div>`;
+        row.innerHTML = `<div class="facility-brand">${facilityLogo(f.id)}<div><strong>${esc(f.name)}</strong><p>${esc(f.address)}</p></div></div>`;
         const controls = document.createElement('div');
         controls.className = 'actions';
+        controls.append(button('Logo',()=>manageLogo(f)));
         controls.append(button('Edit', () => {
             const editor = form(open('Edit facility'), field('name', 'Name') + field('address', 'Address').replace('required', ''), async b => {
                 await api('/facilities/' + f.id, 'PATCH', b);
@@ -983,3 +1011,98 @@ setInterval(() => {
     if (me && page === 'rooms' && !modal.open && !$('#search')?.value && !$('#statusFilter')?.value && !$('#minCapacity')?.value && !$('#roomFacility')?.value && !app.querySelector('details[open]') && !document.activeElement?.matches('input,select,button,summary'))
         run(() => view('rooms'))();
 }, 30000);
+
+// V5.7 Smart Facility Management
+function facilityLogo(facilityId) {
+    const found = branding.find(b=>b.facility_id===facilityId);
+    return found ? `<img class="facility-logo" src="/api/facilities/${Number(facilityId)}/logo?v=${encodeURIComponent(found.updated_at)}" alt="Facility logo" loading="lazy">` : '';
+}
+async function readImage(file) {
+    if (!file || !['image/jpeg','image/png','image/webp'].includes(file.type) || !file.size || file.size>1572864) throw Error('Choose a JPEG, PNG or WebP image up to 1.5 MB.');
+    const data = await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+        reader.onerror=()=>reject(Error('Cannot read image'));
+        reader.readAsDataURL(file);
+    });
+    return {mime:file.type,data};
+}
+function uploadForm(root, callback, withCaption=false) {
+    const editor=document.createElement('form');
+    editor.innerHTML=`<label>Upload image (JPEG / PNG / WebP, max. 1.5 MB)<input name="image" type="file" accept="image/jpeg,image/png,image/webp" required></label>${withCaption?'<label>Caption (optional)<input name="caption" maxlength="160"></label>':''}<button type="submit" class="primary">Upload image</button>`;
+    root.append(editor);
+    editor.onsubmit=run(async event=>{
+        event.preventDefault(); const submit=editor.querySelector('button');
+        if(submit.disabled)return;
+        submit.disabled=true;
+        try { const image=await readImage(editor.elements.image.files[0]); await callback({...image,caption:editor.elements.caption?.value||''}); }
+        finally {submit.disabled=false;}
+    });
+}
+async function manageLogo(f) {
+    const root=open('Facility branding');
+    root.insertAdjacentHTML('beforeend',`<div class="card facility-brand"><div class="brand-preview">${facilityLogo(f.id)||'No logo uploaded'}</div><div><h3>${esc(f.name)}</h3><p>Personalize your facility with a custom logo.</p></div></div>`);
+    uploadForm(root,async payload=>{
+        await api('/facilities/'+f.id+'/logo','PUT',payload);
+        branding=await api('/branding'); await manageLogo(f);
+    });
+    if(branding.some(b=>b.facility_id===f.id))root.append(button('Remove logo',async()=>{
+        if(!confirm('Remove this facility logo?'))return;
+        await api('/facilities/'+f.id+'/logo','DELETE'); branding=await api('/branding'); await manageLogo(f);
+    }));
+    root.append(button('Done',async()=>{modal.close();await view(page);},'primary'));
+}
+async function managePhotos(r) {
+    const photos=await api('/rooms/'+r.id+'/photos'); const root=open('Room gallery');
+    root.insertAdjacentHTML('beforeend',`<h3>${esc(r.name)}</h3><p>Upload up to six photos of the actual room. Images are stored in the database.</p><div class="photo-manager-grid"></div>`);
+    const grid=root.querySelector('.photo-manager-grid');
+    for(const photo of photos){
+        const card=document.createElement('article'); card.className='card';
+        card.innerHTML=`<img class="managed-photo" src="/api/rooms/${r.id}/photos/${photo.id}" alt="${esc(photo.caption||'Room photo')}" loading="lazy"><p>${esc(photo.caption||'Room photo')}</p>`;
+        card.append(button('Delete photo',async()=>{
+            if(!confirm('Remove this image from the gallery?'))return;
+            await api('/rooms/'+r.id+'/photos/'+photo.id,'DELETE');await managePhotos(r);
+        }));grid.append(card);
+    }
+    if(!photos.length)grid.textContent='No custom photos. The illustrative gallery is used instead.';
+    if(photos.length<6)uploadForm(root,async payload=>{await api('/rooms/'+r.id+'/photos','POST',payload);await managePhotos(r);},true);
+    root.append(button('Done',async()=>{modal.close();await view(page);},'primary'));
+}
+function reportIssue(e,r,back) {
+    const root=open('Report equipment issue');
+    root.insertAdjacentHTML('beforeend',`<div class="card"><strong>${esc(e.name)}</strong><p>${esc(e.inventory_no)} · ${esc(r.name)}</p><p>Facility management will receive an in-app notification. Reporting does not automatically disable equipment.</p></div>`);
+    form(root,`<label>Describe the problem<textarea name="description" rows="4" maxlength="2000" required placeholder="What is not working?"></textarea></label>${select('priority','Priority',[['normal','Normal'],['low','Low'],['urgent','Urgent']])}`,async b=>{
+        await api('/equipment/'+e.id+'/report','POST',b);modal.close();await refreshNotifications();await view('maintenance');
+    },'Submit report');
+    root.append(button('Back',async()=>{modal.close();await back();}));
+}
+async function showMaintenance() {
+    app.innerHTML='<h1>Maintenance</h1><p>Track equipment issues and their resolution.</p><div id="maintenance-stats" class="grid"></div><div class="filters"><input id="issue-search" placeholder="Search room, device or inventory number"><select id="issue-filter"><option value="">All reports</option><option value="open">Open</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option><option value="dismissed">Dismissed</option></select></div><div id="issue-list"></div>';
+    const issues=await api('/maintenance');if(page!=='maintenance')return;
+    const statusLabels={open:'Open',in_progress:'In progress',resolved:'Resolved',dismissed:'Dismissed'};
+    for(const key of Object.keys(statusLabels)){
+        const tile=button('',()=>{$('#issue-filter').value=key;draw();},'card kpi dashboard-link');
+        tile.innerHTML=`<span>${statusLabels[key]}</span><strong class="metric">${issues.filter(i=>i.status===key).length}</strong>`;$('#maintenance-stats').append(tile);
+    }
+    function draw(){
+        const search=$('#issue-search').value.toLowerCase(),status=$('#issue-filter').value,list=$('#issue-list');list.replaceChildren();
+        for(const issue of issues.filter(i=>(!status||i.status===status)&&`${i.equipment_name} ${i.room_name} ${i.inventory_no} ${i.facility} ${i.description}`.toLowerCase().includes(search))){
+            const row=document.createElement('article');row.className='card issue-card';
+            row.innerHTML=`<div class="line"><div><small>${esc(issue.facility)} · ${esc(issue.room_name)}</small><h3>${esc(issue.equipment_name)} <small>#${issue.id}</small></h3><p>${esc(issue.inventory_no)} · ${esc(issue.priority)} priority</p></div><span class="issue-status ${esc(issue.status)}">${esc(statusLabels[issue.status])}</span></div><p class="issue-description">${esc(issue.description)}</p><small>Reported by ${esc(issue.reporter_name)} · ${esc(fmt(issue.created_at))}</small>${issue.resolution?`<p><strong>Resolution:</strong> ${esc(issue.resolution)}</p>`:''}`;
+            if(can(issue.facility_id))row.append(button('Update report',()=>{
+                const editor=form(open('Update maintenance report'),select('status','Status',Object.entries(statusLabels))+'<label>Resolution / note<textarea name="resolution" rows="4" maxlength="2000"></textarea></label>',async b=>{
+                    await api('/maintenance/'+issue.id,'PATCH',b);modal.close();await view('maintenance');await refreshNotifications();
+                });editor.elements.status.value=issue.status;editor.elements.resolution.value=issue.resolution;
+            },'primary'));
+            list.append(row);
+        }
+        if(!list.children.length)list.textContent='No matching reports.';
+    }
+    $('#issue-search').oninput=draw;$('#issue-filter').onchange=draw;draw();
+}
+async function showAudit() {
+    app.innerHTML='<h1>Activity log</h1><p>Latest 300 successful recorded management operations. Passwords and request contents are never logged.</p><div class="filters"><input id="audit-search" placeholder="Search user, action or resource"><select id="audit-filter"><option value="">All actions</option><option>POST</option><option>PATCH</option><option>PUT</option><option>DELETE</option></select></div><div class="card inventory-table-wrap"><table><thead><tr><th>Date and time</th><th>User</th><th>Action</th><th>Resource</th></tr></thead><tbody id="audit-list"></tbody></table></div>';
+    const events=await api('/audit');if(page!=='audit')return;
+    function draw(){const query=$('#audit-search').value.toLowerCase(),action=$('#audit-filter').value;const filtered=events.filter(e=>(!action||e.action===action)&&`${e.actor_name} ${e.actor_role} ${e.action} ${e.target}`.toLowerCase().includes(query));$('#audit-list').innerHTML=filtered.map(e=>`<tr><td>${esc(fmt(e.created_at))}</td><td><strong>${esc(e.actor_name)}</strong><br><small>${esc(labels[e.actor_role]||e.actor_role)}</small></td><td>${esc(e.action)}</td><td>${esc(e.target)}</td></tr>`).join('')||'<tr><td colspan="4">No recorded activities.</td></tr>';}
+    $('#audit-search').oninput=draw;$('#audit-filter').onchange=draw;draw();
+}

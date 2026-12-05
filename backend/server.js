@@ -1,3 +1,5 @@
+import { registerFacilityManagement } from './facility-management.js';
+import { calendarIntegration } from './calendar-sync.js';
 import { fileURLToPath } from 'node:url';
 import 'dotenv/config';
 import express from 'express';
@@ -40,10 +42,9 @@ setInterval(() => {
     for (const [key, entry] of attempts) if (entry.until <= Date.now()) attempts.delete(key);
 }, windowMs).unref();
 app.use(helmet());
-app.use(express.json({
-
-    limit: '100kb'
-}));
+const defaultJson = express.json({limit:'100kb'});
+const imageJson = express.json({limit:'2200kb'});
+app.use((req,res,next) => (/^\/api\/(?:facilities\/\d+\/logo|rooms\/\d+\/photos)$/.test(req.path) && ['POST','PUT'].includes(req.method) ? imageJson : defaultJson)(req,res,next));
 app.use(cookieParser());
 app.use(express.static(fileURLToPath(new URL('../frontend/', import.meta.url))));
 app.use('/api', (req, res, next) => {
@@ -155,6 +156,8 @@ app.get('/api/health', async (req, res) => {
 
     }
 });
+const calendarIntegrationService = calendarIntegration({ app, db, route, secret, expire });
+calendarIntegrationService.callback();
 app.use('/api', async (req, res, next) => {
 
     try {
@@ -182,6 +185,20 @@ app.use('/api', async (req, res, next) => {
 
     }
 });
+// Record successful authenticated business mutations; never store request bodies or secrets.
+app.use('/api', (req,res,next) => {
+    if (['POST','PATCH','PUT','DELETE'].includes(req.method) && /^\/(facilities|users|rooms|reservations|equipment|equipment-bookings|services|orders|maintenance)(\/|$)/.test(req.path)) {
+        const actor=req.u, target=req.path.slice(0,200), action=req.method;
+        res.on('finish', () => {
+            if(res.statusCode>=200 && res.statusCode<300) {
+                // Managers/employees are recorded under their own facility; admin actions are global.
+                db.query('INSERT INTO audit_events(actor_id,actor_name,actor_role,facility_id,action,target) VALUES($1,$2,$3,$4,$5,$6)',[actor.id,actor.name,actor.role,actor.facility_id,action,target]).catch(e=>console.error('Audit write:',e.code||e.message));
+            }
+        });
+    }
+    next();
+});
+calendarIntegrationService.routes();
 route('get', '/me', r => clean(r.u));
 route('post', '/logout', (r, s) => {
 
@@ -326,6 +343,7 @@ route('get', '/rooms', async (r) => {
 
     await expire();
     return q(`SELECT rooms.*,facilities.name facility,
+        (SELECT id FROM room_photos p WHERE p.room_id=rooms.id ORDER BY p.id LIMIT 1) cover_photo_id,
         COALESCE((SELECT json_agg(a ORDER BY a.name) FROM (SELECT e.name, count(*)::int quantity FROM equipment e WHERE e.room_id=rooms.id AND e.status='available' GROUP BY e.name) a), '[]'::json) equipment_summary,
         CASE WHEN NOT enabled THEN 'disabled' WHEN EXISTS(SELECT 1 FROM reservations x WHERE x.room_id=rooms.id AND x.start_at<=now() AND x.end_at>now() AND x.status='checked_in') THEN 'occupied' WHEN EXISTS(SELECT 1 FROM reservations x WHERE x.room_id=rooms.id AND x.start_at<=now() AND x.end_at>now() AND x.status='booked') THEN 'waiting' ELSE 'free' END status FROM rooms JOIN facilities ON facilities.id=rooms.facility_id WHERE $1 OR facility_id=$2 OR (public AND enabled) ORDER BY rooms.name`, [r.u.role === 'admin', r.u.facility_id]);
 });
@@ -453,6 +471,7 @@ route('post', '/reservations', async (r) => {
             orders.push(order);
         }
         await client.query('COMMIT');
+        void calendarIntegrationService.sync();
         return [{ ...reservation, services: orders }];
     } catch (error) {
         await client.query('ROLLBACK');
@@ -485,6 +504,7 @@ route('post', '/reservations/:id/cancel', async (r) => {
 
     let x = await booking(r, r.params.id);
     await q("UPDATE reservations SET status='cancelled' WHERE id=$1 AND status IN ('booked','checked_in')", [x.id]);
+    void calendarIntegrationService.sync();
     await expire();
     return {
 
@@ -571,6 +591,7 @@ route('patch', '/orders/:id', async (r) => {
     requireScope(r.u, o.facility_id);
     return q('UPDATE service_orders SET status=$2 WHERE id=$1 RETURNING *', [r.params.id, r.body.status]);
 });
+registerFacilityManagement({app,db,route,err,requireScope,scope,manage,room,managementTransaction});
 app.use((e, r, s, n) => {
 
     console.error('BACKEND ERROR:', { code: e.code, message: e.message, detail: e.detail, table: e.table, column: e.column });
@@ -580,4 +601,5 @@ app.use((e, r, s, n) => {
     });
 });
 setInterval(() => expire().catch(e => console.error(e.code || 'cleanup')), 30000).unref();
+setInterval(() => { void calendarIntegrationService.sync(); }, 60000).unref();
 app.listen(process.env.PORT || 3000, () => console.log('E-Konferent is running'));
