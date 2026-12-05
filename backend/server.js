@@ -329,11 +329,39 @@ route('get', '/rooms', async (r) => {
         COALESCE((SELECT json_agg(a ORDER BY a.name) FROM (SELECT e.name, count(*)::int quantity FROM equipment e WHERE e.room_id=rooms.id AND e.status='available' GROUP BY e.name) a), '[]'::json) equipment_summary,
         CASE WHEN NOT enabled THEN 'disabled' WHEN EXISTS(SELECT 1 FROM reservations x WHERE x.room_id=rooms.id AND x.start_at<=now() AND x.end_at>now() AND x.status='checked_in') THEN 'occupied' WHEN EXISTS(SELECT 1 FROM reservations x WHERE x.room_id=rooms.id AND x.start_at<=now() AND x.end_at>now() AND x.status='booked') THEN 'waiting' ELSE 'free' END status FROM rooms JOIN facilities ON facilities.id=rooms.facility_id WHERE $1 OR facility_id=$2 OR (public AND enabled) ORDER BY rooms.name`, [r.u.role === 'admin', r.u.facility_id]);
 });
-route('post', '/rooms', r => {
-
-    let b = r.body;
+// Save room equipment in the same transaction as the room itself.
+async function addRoomEquipment(client, roomId, items) {
+    if (items === undefined) return;
+    if (!Array.isArray(items) || items.length > 200)
+        throw err('Invalid equipment list (maximum 200 groups)');
+    let total = 0;
+    for (const item of items) {
+        if (!item || typeof item !== 'object') throw err('Invalid equipment item');
+        const name = requiredText(item.name, 'Equipment name');
+        const quantity = Number(item.quantity);
+        const status = item.status || 'available';
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 500 || (total += quantity) > 1000)
+            throw err('Equipment quantity limit exceeded');
+        if (!['available', 'broken', 'service', 'retired'].includes(status))
+            throw err('Invalid equipment condition');
+        if (typeof item.mobile !== 'boolean') throw err('Invalid portable setting');
+        const prefix = String(item.prefix || '').trim();
+        if (prefix.length > 80) throw err('Inventory prefix is too long');
+        // Every device receives its own inventory number. Random UUIDs avoid collisions.
+        await client.query(`INSERT INTO equipment(room_id,name,inventory_no,mobile,status)
+            SELECT $1,$2, $3 || '-' || gen_random_uuid()::text,$4,$5
+            FROM generate_series(1,$6::int)`,
+            [roomId, name, prefix || `ROOM-${roomId}`, item.mobile, status, quantity]);
+    }
+}
+route('post', '/rooms', async r => {
+    const b = r.body;
     requireScope(r.u, b.facility_id);
-    return q('INSERT INTO rooms(facility_id,name,capacity,description,public,area_m2,ceiling_m,floor_label,room_type,amenities) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *', [b.facility_id, b.name, b.capacity, b.description || '', !!b.public, b.area_m2 || null, b.ceiling_m || null, b.floor_label || '', b.room_type || 'Meeting room', b.amenities || '']);
+    return managementTransaction(async client => {
+        const { rows } = await client.query('INSERT INTO rooms(facility_id,name,capacity,description,public,area_m2,ceiling_m,floor_label,room_type,amenities) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *', [b.facility_id, b.name, b.capacity, b.description || '', !!b.public, b.area_m2 || null, b.ceiling_m || null, b.floor_label || '', b.room_type || 'Meeting room', b.amenities || '']);
+        await addRoomEquipment(client, rows[0].id, b.equipment);
+        return rows;
+    });
 });
 const room = async (r, id) => {
 
@@ -347,7 +375,11 @@ route('patch', '/rooms/:id', async (r) => {
     let x = await room(r, r.params.id);
     requireScope(r.u, x.facility_id);
     let b = r.body;
-    return q('UPDATE rooms SET enabled=$2,name=$3,capacity=$4,description=$5,public=$6,area_m2=$7,ceiling_m=$8,floor_label=$9,room_type=$10,amenities=$11 WHERE id=$1 RETURNING *', [x.id, b.enabled ?? x.enabled, b.name ?? x.name, b.capacity ?? x.capacity, b.description ?? x.description, b.public ?? x.public, b.area_m2 === '' ? null : b.area_m2 ?? x.area_m2, b.ceiling_m === '' ? null : b.ceiling_m ?? x.ceiling_m, b.floor_label ?? x.floor_label, b.room_type ?? x.room_type, b.amenities ?? x.amenities]);
+    return managementTransaction(async client => {
+        const { rows } = await client.query('UPDATE rooms SET enabled=$2,name=$3,capacity=$4,description=$5,public=$6,area_m2=$7,ceiling_m=$8,floor_label=$9,room_type=$10,amenities=$11 WHERE id=$1 RETURNING *', [x.id, b.enabled ?? x.enabled, b.name ?? x.name, b.capacity ?? x.capacity, b.description ?? x.description, b.public ?? x.public, b.area_m2 === '' ? null : b.area_m2 ?? x.area_m2, b.ceiling_m === '' ? null : b.ceiling_m ?? x.ceiling_m, b.floor_label ?? x.floor_label, b.room_type ?? x.room_type, b.amenities ?? x.amenities]);
+        await addRoomEquipment(client, x.id, b.equipment);
+        return rows;
+    });
 });
 route('get', '/rooms/:id/schedule', async (r) => {
 

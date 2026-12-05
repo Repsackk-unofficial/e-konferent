@@ -212,6 +212,95 @@ async function view(id) {
     if (id === 'admin')
         await showAdmin();
 }
+// Two-step room editor. Equipment is staged locally until the room is saved.
+async function roomEditor(room = null) {
+    const root = open(room ? 'Edit room' : 'Add room');
+    const existing = room ? await api('/rooms/' + room.id + '/equipment') : [];
+    const staged = [];
+    root.insertAdjacentHTML('beforeend', '<div class="actions room-editor-tabs" role="group" aria-label="Room editor sections"></div>');
+    const tabs = root.querySelector('.room-editor-tabs');
+    const details = document.createElement('section');
+    const equipment = document.createElement('section');
+    root.append(details, equipment);
+    let saving = false;
+    const fields = (room ? '' : facilityField()) + field('name', 'Room name') + field('capacity', 'Capacity', 'number') + roomSpecs() + field('description', 'Description') + field('public', 'Public', 'checkbox');
+    const editor = form(details, fields, async b => {
+        if (saving) return;
+        saving = true;
+        save.disabled = true;
+        try {
+            await api(room ? '/rooms/' + room.id : '/rooms', room ? 'PATCH' : 'POST', {...b, equipment: staged});
+        } catch (error) {
+            saving = false;
+            save.disabled = false;
+            throw error;
+        }
+        modal.close();
+        await view(page);
+    });
+    const save = editor.querySelector('button');
+    save.hidden = true;
+    save.style.display = 'none';
+    if (room) {
+        for (const key of ['name','capacity','description','area_m2','ceiling_m','floor_label','room_type','amenities'])
+            editor.elements[key].value = room[key] ?? '';
+        editor.elements.public.checked = room.public;
+    }
+    function switchTab(showEquipment) {
+        details.hidden = showEquipment;
+        equipment.hidden = !showEquipment;
+        details.style.display = showEquipment ? 'none' : '';
+        equipment.style.display = showEquipment ? '' : 'none';
+        detailsTab.className = showEquipment ? 'secondary' : 'primary';
+        equipmentTab.className = showEquipment ? 'primary' : 'secondary';
+    }
+    const detailsTab = button('1. Room details', () => switchTab(false), 'primary');
+    const equipmentTab = button('2. Equipment', () => switchTab(true));
+    tabs.append(detailsTab, equipmentTab);
+    equipment.innerHTML = '<h3>Room equipment</h3><p>Add individual devices or multiple identical items. Each device receives a unique inventory number.</p>';
+    const list = document.createElement('div');
+    equipment.append(list);
+    const equipmentFields = field('name','Equipment name') + field('quantity','Quantity','number') + field('prefix','Inventory number prefix (optional)').replace('required','') + select('status','Condition',['available','broken','service','retired'].map(s => [s,labels[s]])) + field('mobile','Portable','checkbox');
+    const equipmentForm = form(equipment, equipmentFields, async b => {
+        const quantity = Number(b.quantity);
+        if (!b.name.trim() || !Number.isInteger(quantity) || quantity < 1 || quantity > 500 || staged.reduce((n,x)=>n+x.quantity,0)+quantity > 1000 || staged.length >= 200)
+            throw Error('Enter a valid name and quantity (max. 500 per group, 1000 total).');
+        staged.push({...b, name:b.name.trim(), quantity});
+        equipmentForm.reset();
+        equipmentForm.elements.quantity.value = 1;
+        drawEquipment();
+    }, 'Add to equipment list');
+    equipmentForm.elements.quantity.value = 1;
+    equipmentForm.elements.quantity.min = 1;
+    equipmentForm.elements.quantity.max = 500;
+    equipmentForm.elements.quantity.step = 1;
+    function drawEquipment() {
+        list.replaceChildren();
+        if (existing.length) {
+            const section = document.createElement('details');
+            section.className = 'booking-fold';
+            section.innerHTML = `<summary>Registered equipment (${existing.length})</summary><div class="equipment-scroll">${existing.map(e=>`<div class="line"><span>${esc(e.name)}<small> · ${esc(e.inventory_no)}</small></span>${tag(e.current_status)}</div>`).join('')}</div>`;
+            list.append(section);
+        }
+        for (const [index, item] of staged.entries()) {
+            const row = document.createElement('div');
+            row.className = 'card line';
+            row.innerHTML = `<div><strong>${esc(item.name)} × ${item.quantity}</strong><p>${esc(labels[item.status])} · ${item.mobile ? 'Portable' : 'Fixed'}</p></div>`;
+            row.append(button('Remove', () => { staged.splice(index,1); drawEquipment(); }));
+            list.append(row);
+        }
+        equipmentTab.textContent = `2. Equipment (${existing.length + staged.reduce((n,x)=>n+x.quantity,0)})`;
+    }
+    drawEquipment();
+    const footer = document.createElement('div');
+    footer.className = 'actions';
+    footer.append(button('Save room', () => {
+        switchTab(false);
+        editor.requestSubmit();
+    }, 'primary'), button('Cancel', () => modal.close()));
+    root.append(footer);
+    switchTab(false);
+}
 function showRooms() {
 
     app.innerHTML = `<p>SPACES / AVAILABILITY</p><h1>Rooms & schedules</h1><p>Find the right space for your next meeting.</p><div class="grid">${[['All rooms', rooms.length], ['Available', rooms.filter(r => r.status === 'free').length], ['Occupied or awaiting check-in', rooms.filter(r => ['waiting', 'occupied'].includes(r.status)).length]].map(([n, v]) => `<div class="card"><p>${n}</p><div class="metric">${v}</div></div>`).join('')}</div><div class="filters"><input id="search" placeholder="Search rooms or facilities"><select id="statusFilter"><option value="">All statuses</option><option value="free">Available</option><option value="occupied">Occupied</option><option value="waiting">Awaiting check-in</option><option value="disabled">Unavailable</option></select><input id="minCapacity" type="number" min="1" placeholder="Min. capacity"></div><div class="grid" id="roomlist"></div>`;
@@ -231,19 +320,7 @@ function showRooms() {
             c.lastChild.append(button('Schedule & booking', () => roomDetail(r), 'primary'));
 
             if (can(r.facility_id))
-                c.lastChild.append(button('Edit', () => {
-
-                    let root = open('Edit room');
-                    let ff = form(root, field('name', 'Name') + field('capacity', 'Capacity', 'number') + roomSpecs() + field('description', 'Description') + field('public', 'Public', 'checkbox'), async (b) => {
-
-                        await api('/rooms/' + r.id, 'PATCH', b);
-                        modal.close();
-                        await view(page);
-                    });
-                    for (let k of ['name', 'capacity', 'description', 'area_m2', 'ceiling_m', 'floor_label', 'room_type', 'amenities'])
-                        ff.elements[k].value = r[k] ?? '';
-                    ff.elements.public.checked = r.public;
-                }), button(r.enabled ? 'Disable' : 'Enable', async () => {
+                c.lastChild.append(button('Edit', () => roomEditor(r)), button(r.enabled ? 'Disable' : 'Enable', async () => {
 
                     await api('/rooms/' + r.id, 'PATCH', {
 
@@ -516,7 +593,8 @@ async function showAdmin() {
 
     app.innerHTML = '<h1>Facility management</h1><p>Configure resources and accounts.</p><div class="actions" id="tools"></div><h2>Facilities</h2>' + '<div id="manage-facilities"></div><h2>Users</h2><div id="manage-users"></div>';
     let tools = $('#tools');
-    let actions = [['Add room', '/rooms', facilityField() + field('name', 'Room name') + field('capacity', 'Capacity', 'number') + roomSpecs() + field('description', 'Description') + field('public', 'Public', 'checkbox')], ['Add equipment', '/equipment', roomField() + field('name', 'Name') + field('inventory_no', 'Inventory number') + field('mobile', 'Portable', 'checkbox')], ['Add service', '/services', facilityField() + field('name', 'Service name') + field('price', 'Price (PLN)', 'number')], ['Add user', '/users', facilityField() + field('name', 'Full name') + field('email', 'E-mail', 'email') + field('password', 'Password', 'password') + select('role', 'Role', me.role === 'admin' ? [['manager', 'Facility manager'], ['employee', 'Employee']] : [['employee', 'Employee']])]];
+    tools.append(button('Add room', () => roomEditor(), 'primary'));
+    let actions = [['Add equipment', '/equipment', roomField() + field('name', 'Name') + field('inventory_no', 'Inventory number') + field('mobile', 'Portable', 'checkbox')], ['Add service', '/services', facilityField() + field('name', 'Service name') + field('price', 'Price (PLN)', 'number')], ['Add user', '/users', facilityField() + field('name', 'Full name') + field('email', 'E-mail', 'email') + field('password', 'Password', 'password') + select('role', 'Role', me.role === 'admin' ? [['manager', 'Facility manager'], ['employee', 'Employee']] : [['employee', 'Employee']])]];
     if (me.role === 'admin')
         actions.unshift(['Add facility', '/facilities', field('name', 'Name') + field('address', 'Address')]);
     for (let [n, path, fields] of actions)
