@@ -1,31 +1,17 @@
-# E-Konferent V2
+# E-Konferent — English edition (MVP)
+Self-hosted room and equipment booking application. Node.js 22, Express, PostgreSQL/Supabase, HTML/CSS/JS. English interface and English sample data. Existing database records are not translated automatically. No payments, email delivery or technical license activation included.
 
-## Uruchomienie
-1. Skopiuj backend/.env.example do backend/.env i uzupełnij dane. Znak # w haśle URL zapisz jako %23. Nie publikuj .env. Zmień wcześniej udostępnione hasło bazy.
-2. W katalogu głównym: `npm install`, `npm run db:init`, `npm start`.
-3. Otwórz http://localhost:3000 i zaloguj się jako admin. Dodaj placówkę, sale, sprzęt, usługi oraz pracowników.
-
-## Struktura
-- backend: Express, PostgreSQL, schema.sql, init.js i konfiguracja środowiska.
-- frontend: HTML, CSS, JS, osobny moduł kalendarza.
-- render.yaml: wdrożenie jednego Web Service z katalogu głównego. Frontend jest serwowany przez backend, aby zachować bezpieczne cookies same-origin.
+## Installation
+1. Install Node.js 22 and create a fresh Supabase project. Use a separate database per buyer. Never use the seller's database. Copy `backend/.env.example` to `backend/.env` and replace every placeholder. Use Connect > Session pooler for IPv4; percent-encode special characters in the password. Keep SSL verification enabled and configure the trusted CA if needed. `DB_SSL_VERIFY=false` is an insecure local troubleshooting option only.
+2. Generate a secret with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`. Set a unique admin password (12+ characters). Keep .env private.
+3. From project root run `npm install`, `npm run db:init`, then `npm start`.
+4. Open http://localhost:3000 and log in using your configured administrator credentials. Optional: `npm --prefix backend run db:demo` adds 3 fictional facilities and 12 rooms (no demo accounts). Create managers and employees in the admin panel.
 
 ## Render
-Podłącz repozytorium i użyj Blueprint lub Web Service: build `npm install`, start `npm run db:init && npm start`. Ustaw DATABASE_URL, JWT_SECRET (min. 24 znaki), ADMIN_EMAIL, ADMIN_PASSWORD (min. 12 znaków), NODE_ENV=production. Jeśli bezpośredni adres Supabase nie działa z powodu IPv6, skopiuj Session Pooler URL z panelu Connect.
+Create Web Service using repository root (Root Directory empty). Build: `npm install`. Start: `npm run db:init && npm start`. Set DATABASE_URL, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD, NODE_ENV=production, TRUST_PROXY=1 (verify proxy topology). Render provides PORT. Use a separate private repository. Do not expose demo accounts on a production database. After initialization, admin password changes require an explicit account update; init does not reset existing users.
 
-## Wygaszanie rezerwacji
-Backend sprawdza rezerwacje co 30 sekund i przy odczytach. Aby działało również przy uśpionym Renderze, w Supabase włącz rozszerzenie pg_cron i skonfiguruj zadanie SQL (po inicjalizacji):
-```sql
-SELECT cron.schedule('ekonferent-expire', '* * * * *', 'SELECT public.expire_reservations()');
-```
-Nie uruchamiaj wielokrotnie pod różnymi nazwami.
+## Automatic release
+The server checks expiration every 30 seconds and on relevant requests. To keep releases running when the web service sleeps, enable pg_cron in Supabase and run `SELECT cron.schedule('ekonferent-expire', '* * * * *', 'SELECT public.expire_reservations()');` once. Release is checked on a schedule, not exactly at the second.
 
-## V2
-Pulpit, tygodniowy kalendarz z filtrem sali, filtry dostępności i pojemności, edycja sal, health check, zachowane cztery role i moduły V1. Brak integracji płatności i maili. Testy składni nie zastępują testów z bazą.
-
-## V3 – aktualizacja istniejącej instalacji
-Zatrzymaj serwer. Skopiuj pliki V3 na istniejący projekt, zachowując backend/.env.
-W katalogu backend wykonaj `npm run db:demo` (migracja i dane demo) albo `npm run db:upgrade` (sama migracja). Potem `npm start`.
-Dane DEMO są fikcyjne: 3 placówki, 12 sal, 84 urządzenia, 15 usług. Skrypt nie tworzy rezerwacji i nie zmienia kont. Można go uruchomić ponownie bez duplikowania niezmienionych danych. Zdjęcie w interfejsie jest ilustracją, nie zdjęciem rzeczywistej sali.
-Nowe instalacje: `npm run db:init` tworzy schemat i wykonuje migrację, następnie `npm run db:demo` opcjonalnie wprowadza dane przykładowe.
-Nie publikuj testowych haseł. Dotychczasowa konfiguracja SSL wymaga utwardzenia przed produkcją.
+## Before production
+Verify login and registration, all roles and cross-facility access (public rooms are intentionally visible), overlapping reservations, check-in expiration, equipment status, service order transactions, gallery and dark mode. Configure database access, backups, TLS and rate limiting for the real deployment. The included limiter is per-process, not distributed. No completed security audit or live database/browser test is claimed. Demo visuals and room parameters are illustrative. See LICENSE.txt for proposed commercial terms; third-party dependencies remain subject to their own licenses.

@@ -12,13 +12,33 @@ const app = express(),
         connectionString: process.env.DATABASE_URL,
         ssl: {
 
-            rejectUnauthorized: false
+            rejectUnauthorized: process.env.DB_SSL_VERIFY !== 'false'
         }
     }),
     secret = process.env.JWT_SECRET;
 if (!secret || secret.length < 24)
     throw Error('JWT_SECRET min. 24 znaki');
 app.disable("x-powered-by");
+// Basic per-process protection against repeated login and registration attempts.
+// For multiple instances, replace with a shared rate limiter.
+if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
+const attempts = new Map();
+const windowMs = 15 * 60 * 1000;
+app.use(['/api/login', '/api/register'], (req, res, next) => {
+    if (req.method !== 'POST') return next();
+    const now = Date.now();
+    const key = req.ip;
+    let entry = attempts.get(key);
+    if (!entry || entry.until <= now) {
+        entry = { count: 0, until: now + windowMs };
+        attempts.set(key, entry);
+    }
+    if (++entry.count > 30) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
+    next();
+});
+setInterval(() => {
+    for (const [key, entry] of attempts) if (entry.until <= Date.now()) attempts.delete(key);
+}, windowMs).unref();
 app.use(helmet());
 app.use(express.json({
 
@@ -73,7 +93,7 @@ const scope = (u, f) => u.role === 'admin' || (u.role === 'manager' && u.facilit
 const requireScope = (u, f) => {
 
     if (!scope(u, f))
-        throw err('Brak uprawnień', 403);
+        throw err('Permission denied', 403);
 };
 const access = (u, r) => u.role === 'admin' || u.facility_id === r.facility_id || r.public;
 const clean = u => ({
@@ -89,7 +109,7 @@ route('post', '/login', async (req, res) => {
 
     const [u] = await q('SELECT * FROM users WHERE email=$1', [String(req.body.email).toLowerCase()]);
     if (!u || !await bcrypt.compare(String(req.body.password), u.password_hash))
-        throw err('Niepoprawne dane logowania', 401);
+        throw err('Invalid login credentials', 401);
     res.cookie('session', jwt.sign({
 
         id: u.id
@@ -109,7 +129,7 @@ route('post', '/register', async (req) => {
 
     let { name, email, password } = req.body;
     if (!name || !email || typeof password !== 'string' || password.length < 12)
-        throw err('Podaj dane i hasło min. 12 znaków');
+        throw err('Enter your details and a password of at least 12 characters');
     return (await q("INSERT INTO users(name,email,password_hash,role) VALUES($1,$2,$3,'outsider') RETURNING id", [name, email.toLowerCase(), await bcrypt.hash(password, 12)]))[0];
 });
 app.get('/api/health', async (req, res) => {
@@ -157,7 +177,7 @@ app.use('/api', async (req, res, next) => {
 
         res.status(401).json({
 
-            error: 'Zaloguj się'
+            error: 'Sign in'
         });
 
     }
@@ -175,13 +195,13 @@ route('get', '/facilities', r => q('SELECT * FROM facilities WHERE $1 OR id=$2 O
 route('post', '/facilities', r => {
 
     if (r.u.role !== 'admin')
-        throw err('Brak uprawnień', 403);
+        throw err('Permission denied', 403);
     return q('INSERT INTO facilities(name,address) VALUES($1,$2) RETURNING *', [r.body.name, r.body.address || '']);
 });
 route('get', '/users', r => {
 
     if (!manage(r.u))
-        throw err('Brak uprawnień', 403);
+        throw err('Permission denied', 403);
     return q('SELECT id,name,email,role,facility_id FROM users WHERE $1 OR facility_id=$2', [r.u.role === 'admin', r.u.facility_id]);
 });
 route('post', '/users', async (r) => {
@@ -189,7 +209,7 @@ route('post', '/users', async (r) => {
     let b = r.body;
     requireScope(r.u, b.facility_id);
     if (!['manager', 'employee'].includes(b.role) || r.u.role !== 'admin' && b.role !== 'employee' || String(b.password).length < 12 || !b.password)
-        throw err('Nieprawidłowa rola lub hasło');
+        throw err('Invalid role or password');
     return q('INSERT INTO users(name,email,password_hash,role,facility_id) VALUES($1,$2,$3,$4,$5) RETURNING id', [b.name, b.email.toLowerCase(), await bcrypt.hash(b.password, 12), b.role, b.facility_id]);
 });
 route('get', '/rooms', async (r) => {
@@ -203,13 +223,13 @@ route('post', '/rooms', r => {
 
     let b = r.body;
     requireScope(r.u, b.facility_id);
-    return q('INSERT INTO rooms(facility_id,name,capacity,description,public,area_m2,ceiling_m,floor_label,room_type,amenities) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *', [b.facility_id, b.name, b.capacity, b.description || '', !!b.public, b.area_m2 || null, b.ceiling_m || null, b.floor_label || '', b.room_type || 'Sala konferencyjna', b.amenities || '']);
+    return q('INSERT INTO rooms(facility_id,name,capacity,description,public,area_m2,ceiling_m,floor_label,room_type,amenities) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *', [b.facility_id, b.name, b.capacity, b.description || '', !!b.public, b.area_m2 || null, b.ceiling_m || null, b.floor_label || '', b.room_type || 'Meeting room', b.amenities || '']);
 });
 const room = async (r, id) => {
 
     let [x] = await q('SELECT * FROM rooms WHERE id=$1', [id]);
     if (!x || !access(r.u, x))
-        throw err('Sala niedostępna', 404);
+        throw err('Room unavailable', 404);
     return x;
 };
 route('patch', '/rooms/:id', async (r) => {
@@ -231,37 +251,37 @@ route('get', '/calendar', async (r) => {
     let start = new Date(r.query.start),
         end = new Date(r.query.end);
     if (!Number.isFinite(+start) || !Number.isFinite(+end) || end <= start || end - start > 32 * 86400000)
-        throw err('Nieprawidłowy zakres');
+        throw err('Invalid date range');
     return q(`SELECT x.id,x.room_id,x.start_at,x.end_at,x.status,rooms.name room,CASE WHEN x.user_id=$1 OR $2 OR ($3 AND rooms.facility_id=$4) THEN x.title ELSE 'Rezerwacja' END title FROM reservations x JOIN rooms ON rooms.id=x.room_id WHERE ($2 OR rooms.facility_id=$4 OR (rooms.public AND rooms.enabled)) AND x.start_at<$6 AND x.end_at>$5 AND x.status IN ('booked','checked_in','completed') ORDER BY x.start_at`, [r.u.id, r.u.role === 'admin', r.u.role === 'manager', r.u.facility_id, start, end]);
 });
 const dates = b => {
 
     let s = new Date(b.start_at),
         e = new Date(b.end_at);
-    if (!Number.isFinite(+s)) throw err('Nieprawidłowa data rozpoczęcia');
-    if (!Number.isFinite(+e)) throw err('Nieprawidłowa data zakończenia');
-    if (s < new Date()) throw err('Data rozpoczęcia jest w przeszłości');
-    if (e <= s) throw err('Koniec musi być później niż początek');
+    if (!Number.isFinite(+s)) throw err('Invalid start date');
+    if (!Number.isFinite(+e)) throw err('Invalid end date');
+    if (s < new Date()) throw err('Start date is in the past');
+    if (e <= s) throw err('End must be after start');
     return [s, e];
 };
 route('post', '/reservations', async (r) => {
     const b = r.body;
     const x = await room(r, b.room_id);
-    if (!x.enabled) throw err('Sala wyłączona');
+    if (!x.enabled) throw err('Room disabled');
     const attendees = Number(b.attendees);
     if (!Number.isInteger(attendees) || attendees < 1 || attendees > x.capacity) {
-        throw err('Liczba uczestników musi mieścić się w pojemności sali');
+        throw err('Attendee count must not exceed room capacity');
     }
     const title = String(b.title ?? '').trim();
-    if (!title || title.length > 250) throw err('Podaj cel rezerwacji (maks. 250 znaków)');
+    if (!title || title.length > 250) throw err('Enter a booking purpose (up to 250 characters)');
     const [start, end] = dates(b);
     const services = b.services ?? [];
-    if (!Array.isArray(services) || services.length > 100) throw err('Nieprawidłowa lista usług');
+    if (!Array.isArray(services) || services.length > 100) throw err('Invalid service list');
     const ids = new Set();
     for (const item of services) {
         if (!item || !Number.isSafeInteger(item.service_id) || item.service_id < 1 ||
             !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 100000 || ids.has(item.service_id)) {
-            throw err('Nieprawidłowa ilość lub powtórzona usługa');
+            throw err('Invalid quantity or duplicate service');
         }
         ids.add(item.service_id);
     }
@@ -270,9 +290,9 @@ route('post', '/reservations', async (r) => {
         await client.query('BEGIN');
         await client.query('SELECT expire_reservations()');
         const { rows: [current] } = await client.query('SELECT * FROM rooms WHERE id=$1 FOR SHARE', [x.id]);
-        if (!current || !access(r.u, current) || !current.enabled) throw err('Sala niedostępna');
-        if (attendees > current.capacity) throw err('Przekroczono pojemność sali');
-        if (start < new Date()) throw err('Data rozpoczęcia jest w przeszłości');
+        if (!current || !access(r.u, current) || !current.enabled) throw err('Room unavailable');
+        if (attendees > current.capacity) throw err('Room capacity exceeded');
+        if (start < new Date()) throw err('Start date is in the past');
         const { rows: [reservation] } = await client.query(
             'INSERT INTO reservations(room_id,user_id,title,start_at,end_at,attendees) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',
             [current.id, r.u.id, title, start, end, attendees]
@@ -283,7 +303,7 @@ route('post', '/reservations', async (r) => {
                 'SELECT id,price FROM services WHERE id=$1 AND facility_id=$2 FOR SHARE',
                 [item.service_id, current.facility_id]
             );
-            if (!service) throw err('Wybrana usługa nie jest dostępna w tej placówce');
+            if (!service) throw err('Selected service is unavailable at this facility');
             const { rows: [order] } = await client.query(
                 'INSERT INTO service_orders(reservation_id,service_id,quantity,unit_price) VALUES($1,$2,$3,$4) RETURNING *',
                 [reservation.id, service.id, item.quantity, service.price]
@@ -308,7 +328,7 @@ const booking = async (r, id) => {
 
     let [x] = await q('SELECT x.*,rooms.facility_id FROM reservations x JOIN rooms ON rooms.id=x.room_id WHERE x.id=$1', [id]);
     if (!x || !(x.user_id === r.u.id || scope(r.u, x.facility_id)))
-        throw err('Brak dostępu', 403);
+        throw err('Access denied', 403);
     return x;
 };
 route('post', '/reservations/:id/checkin', async (r) => {
@@ -316,7 +336,7 @@ route('post', '/reservations/:id/checkin', async (r) => {
     let x = await booking(r, r.params.id);
     let result = await q("UPDATE reservations SET status='checked_in' WHERE id=$1 AND status='booked' AND start_at<=now() AND end_at>now() AND start_at+interval '15 minutes'>now() RETURNING *", [x.id]);
     if (!result.length)
-        throw err('Check-in możliwy przez pierwsze 15 minut');
+        throw err('Check-in is available during the first 15 minutes');
     return result;
 });
 route('post', '/reservations/:id/cancel', async (r) => {
@@ -346,7 +366,7 @@ route('patch', '/equipment/:id', async (r) => {
 
     let [e] = await q('SELECT * FROM equipment WHERE id=$1', [r.params.id]);
     if (!e)
-        throw err('Brak sprzętu', 404);
+        throw err('No equipment', 404);
     let x = await room(r, e.room_id);
     requireScope(r.u, x.facility_id);
     return q('UPDATE equipment SET status=$2 WHERE id=$1 RETURNING *', [e.id, r.body.status]);
@@ -355,10 +375,10 @@ route('post', '/equipment/:id/book', async (r) => {
 
     let [e] = await q('SELECT * FROM equipment WHERE id=$1', [r.params.id]);
     if (!e || !e.mobile || e.status !== 'available')
-        throw err('Sprzęt niedostępny');
+        throw err('Equipment unavailable');
     let x = await room(r, e.room_id);
     if (!x.enabled)
-        throw err('Sala wyłączona');
+        throw err('Room disabled');
     let [s, t] = dates(r.body);
     return q('INSERT INTO equipment_bookings(equipment_id,user_id,start_at,end_at) VALUES($1,$2,$3,$4) RETURNING *', [e.id, r.u.id, s, t]);
 });
@@ -371,7 +391,7 @@ route('post', '/equipment-bookings/:id/cancel', async (r) => {
 
     let [b] = await q('SELECT b.*,x.facility_id FROM equipment_bookings b JOIN equipment e ON e.id=b.equipment_id JOIN rooms x ON x.id=e.room_id WHERE b.id=$1', [r.params.id]);
     if (!b || !(b.user_id === r.u.id || scope(r.u, b.facility_id)))
-        throw err('Brak dostępu', 403);
+        throw err('Access denied', 403);
     return q("UPDATE equipment_bookings SET status='cancelled' WHERE id=$1 AND status='booked' RETURNING *", [b.id]);
 });
 route('get', '/rooms/:id/services', async (r) => {
@@ -390,10 +410,10 @@ route('post', '/reservations/:id/services', async (r) => {
     await expire();
     let x = await booking(r, r.params.id);
     if (!['booked', 'checked_in'].includes(x.status) || new Date(x.end_at) <= new Date())
-        throw err('Rezerwacja nieaktywna');
+        throw err('Booking inactive');
     let [s] = await q('SELECT * FROM services WHERE id=$1 AND facility_id=$2', [r.body.service_id, x.facility_id]);
     if (!s)
-        throw err('Brak usługi');
+        throw err('Service not found');
     return q('INSERT INTO service_orders(reservation_id,service_id,quantity,unit_price) VALUES($1,$2,$3,$4) RETURNING *', [x.id, s.id, r.body.quantity, s.price]);
 });
 route('get', '/orders', async (r) => {
@@ -405,17 +425,17 @@ route('patch', '/orders/:id', async (r) => {
 
     let [o] = await q('SELECT s.facility_id FROM service_orders o JOIN services s ON s.id=o.service_id WHERE o.id=$1', [r.params.id]);
     if (!o)
-        throw err('Brak zamówienia');
+        throw err('Order not found');
     requireScope(r.u, o.facility_id);
     return q('UPDATE service_orders SET status=$2 WHERE id=$1 RETURNING *', [r.params.id, r.body.status]);
 });
 app.use((e, r, s, n) => {
 
-    console.error('BŁĄD BACKENDU:', { code: e.code, message: e.message, detail: e.detail, table: e.table, column: e.column });
+    console.error('BACKEND ERROR:', { code: e.code, message: e.message, detail: e.detail, table: e.table, column: e.column });
     s.status(e.status || (['23P01', '23505'].includes(e.code) ? 409 : e.code?.startsWith('22') || e.code?.startsWith('23') ? 400 : 500)).json({
 
-        error: e.status ? e.message : e.code === '23P01' ? 'Termin jest już zajęty' : e.code === '23505' ? 'Taki rekord już istnieje' : e.code?.startsWith('22') || e.code?.startsWith('23') ? 'Nieprawidłowe dane' : 'Błąd serwera'
+        error: e.status ? e.message : e.code === '23P01' ? 'This time slot is already booked' : e.code === '23505' ? 'This record already exists' : e.code?.startsWith('22') || e.code?.startsWith('23') ? 'Invalid data' : 'Server error'
     });
 });
 setInterval(() => expire().catch(e => console.error(e.code || 'cleanup')), 30000).unref();
-app.listen(process.env.PORT || 3000, () => console.log('E-Konferent działa'));
+app.listen(process.env.PORT || 3000, () => console.log('E-Konferent is running'));

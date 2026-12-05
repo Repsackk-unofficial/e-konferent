@@ -16,30 +16,30 @@ const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({
 }[c]));
 const labels = {
 
-    admin: 'Admin globalny',
-    manager: 'Kierownik',
-    employee: 'Pracownik',
-    outsider: 'Outsider',
-    free: 'Wolna',
-    waiting: 'Oczekuje na check-in',
-    occupied: 'Zajęta',
-    disabled: 'Niedostępna',
-    booked: 'Zarezerwowana',
-    checked_in: 'Potwierdzona',
-    expired: 'Nieobecność',
-    completed: 'Zakończona',
-    cancelled: 'Anulowana',
-    available: 'Dostępny',
-    broken: 'Uszkodzony',
-    service: 'Serwis',
-    retired: 'Wycofany',
-    in_use: 'W użyciu',
-    ordered: 'Zamówione',
-    accepted: 'Przyjęte',
-    done: 'Zrealizowane'
+    admin: 'Global administrator',
+    manager: 'Facility manager',
+    employee: 'Employee',
+    outsider: 'External customer',
+    free: 'Available',
+    waiting: 'Awaiting check-in',
+    occupied: 'Occupied',
+    disabled: 'Unavailable',
+    booked: 'Booked',
+    checked_in: 'Checked in',
+    expired: 'No-show',
+    completed: 'Completed',
+    cancelled: 'Cancelled',
+    available: 'Available',
+    broken: 'Broken',
+    service: 'Maintenance',
+    retired: 'Retired',
+    in_use: 'In use',
+    ordered: 'Ordered',
+    accepted: 'Accepted',
+    done: 'Fulfilled'
 };
 const tag = s => `<span class="tag ${esc(s)}">${esc(labels[s] || s)}</span>`;
-const fmt = x => new Date(x).toLocaleString('pl-PL');
+const fmt = x => new Date(x).toLocaleString('en-GB');
 const manager = () => ['admin', 'manager'].includes(me.role);
 const can = f => me.role === 'admin' || me.role === 'manager' && me.facility_id === f;
 async function api(path, method = 'GET', body) {
@@ -97,16 +97,16 @@ const button = (text, action, cl = 'secondary') => {
     return b;
 };
 const field = (n, l, t = 'text') => `<label>${l}<input name="${n}" type="${t}" ${t === 'number' ? 'step="any"' : ''} ${t === 'checkbox' ? '' : 'required'}></label>`;
-const roomSpecs = () => field('area_m2', 'Powierzchnia (m²)', 'number') + field('ceiling_m', 'Wysokość sufitu (m)', 'number') + field('floor_label', 'Piętro') + field('room_type', 'Rodzaj sali') + field('amenities', 'Udogodnienia').replace('required', '');
-const specs = r => `<div class="room-specs"><div><small>Pojemność</small><strong>${esc(r.capacity)} osób</strong></div><div><small>Powierzchnia</small><strong>${esc(r.area_m2 ?? '—')} m²</strong></div><div><small>Wysokość</small><strong>${esc(r.ceiling_m ?? '—')} m</strong></div><div><small>Piętro</small><strong>${esc(r.floor_label || '—')}</strong></div></div><div class="amenities">${(r.amenities || '').split(',').filter(Boolean).map(a => `<span>${esc(a.trim())}</span>`).join('')}</div>`;
+const roomSpecs = () => field('area_m2', 'Floor area (m²)', 'number') + field('ceiling_m', 'Ceiling height (m)', 'number') + field('floor_label', 'Floor') + field('room_type', 'Room type') + field('amenities', 'Amenities').replace('required', '');
+const specs = r => `<div class="room-specs"><div><small>Capacity</small><strong>${esc(r.capacity)} people</strong></div><div><small>Floor area</small><strong>${esc(r.area_m2 ?? '—')} m²</strong></div><div><small>Height</small><strong>${esc(r.ceiling_m ?? '—')} m</strong></div><div><small>Floor</small><strong>${esc(r.floor_label || '—')}</strong></div></div><div class="amenities">${(r.amenities || '').split(',').filter(Boolean).map(a => `<span>${esc(a.trim())}</span>`).join('')}</div>`;
 const icons = {dashboard:'home',calendar:'calendar',rooms:'grid',reservations:'check',equipment:'monitor',orders:'layers',admin:'settings'};
 const paths = {home:'M3 10 12 3 21 10 V21 H15 V14 H9 V21 H3 Z',calendar:'M4 5H20V21H4Z M4 10H20 M8 3V7 M16 3V7',grid:'M3 3H10V10H3Z M14 3H21V10H14Z M3 14H10V21H3Z M14 14H21V21H14Z',check:'M4 5H20V21H4Z M4 10H20 M8 15L11 18 16 13',monitor:'M3 4H21V17H3Z M12 17V21 M7 21H17',layers:'M12 3L22 8 12 13 2 8Z M2 12L12 17 22 12 M2 16L12 21 22 16',settings:'M12 3V6 M12 18V21 M3 12H6 M18 12H21 M5 5L7 7 M17 17L19 19 M19 5L17 7 M7 17L5 19 M12 7A5 5 0 1 0 12 17A5 5 0 1 0 12 7',building:'M4 21V5H15V21 M15 10H20V21 M2 21H22 M8 9H11 M8 13H11 M8 17H11'};
 const icon = name => `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name] || paths.grid}"/></svg>`;
 const select = (n, l, opts) => `<label>${l}<select name="${n}" required>${opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>`;
-const facilityField = () => select('facility_id', 'Placówka', facilities.filter(f => can(f.id)).map(f => [f.id, f.name]));
-const roomField = () => select('room_id', 'Sala', rooms.filter(r => can(r.facility_id)).map(r => [r.id, r.name]));
-const times = () => field('start_at', 'Początek', 'datetime-local') + field('end_at', 'Koniec', 'datetime-local');
-function form(root, html, action, text = 'Zapisz') {
+const facilityField = () => select('facility_id', 'Facility', facilities.filter(f => can(f.id)).map(f => [f.id, f.name]));
+const roomField = () => select('room_id', 'Room', rooms.filter(r => can(r.facility_id)).map(r => [r.id, r.name]));
+const times = () => field('start_at', 'Start', 'datetime-local') + field('end_at', 'End', 'datetime-local');
+function form(root, html, action, text = 'Save') {
 
     let f = document.createElement('form');
     f.innerHTML = html + `<button>${text}</button>`;
@@ -136,9 +136,9 @@ function login(register = false) {
 
     $('#sidebar').hidden = true;
     $('#identity').textContent = '';
-    app.innerHTML = `<div class="login"><h1>◈ E-Konferent</h1><p>Twoja przestrzeń. Twój harmonogram.</p><h2>${register ? 'Załóż konto' : 'Zaloguj się'}</h2><div id="auth"></div></div>`;
+    app.innerHTML = `<div class="login"><h1>◈ E-Konferent</h1><p>Your space. Your schedule.</p><h2>${register ? 'Create an account' : 'Sign in'}</h2><div id="auth"></div></div>`;
     let root = $('#auth');
-    form(root, (register ? field('name', 'Imię i nazwisko') : '') + field('email', 'E-mail', 'email') + field('password', 'Hasło', 'password'), async (b) => {
+    form(root, (register ? field('name', 'Full name') : '') + field('email', 'E-mail', 'email') + field('password', 'Password', 'password'), async (b) => {
 
         if (register) {
 
@@ -147,7 +147,7 @@ function login(register = false) {
 
             login();
 
-            notice('Konto utworzone. Zaloguj się.');
+            notice('Account created. Sign in.');
 
         }
         else {
@@ -158,16 +158,16 @@ function login(register = false) {
             await boot();
 
         }
-    }, register ? 'Zarejestruj' : 'Zaloguj');
-    root.append(button(register ? 'Wróć do logowania' : 'Konto zewnętrzne', () => login(!register)));
+    }, register ? 'Register' : 'Sign in');
+    root.append(button(register ? 'Back to sign in' : 'External account', () => login(!register)));
 }
 async function boot() {
 
     $('#sidebar').hidden = false;
     $('#identity').textContent = me.name + ' / ' + labels[me.role];
-    let items = [['dashboard', 'Pulpit'], ['calendar', 'Kalendarz'], ['rooms', 'Sale i grafik'], ['reservations', 'Rezerwacje'], ['equipment', 'Sprzęt'], ['orders', 'Usługi i zamówienia']];
+    let items = [['dashboard', 'Dashboard'], ['calendar', 'Calendar'], ['rooms', 'Rooms & schedules'], ['reservations', 'Reservations'], ['equipment', 'Equipment'], ['orders', 'Services & orders']];
     if (manager())
-        items.push(['admin', 'Zarządzanie']);
+        items.push(['admin', 'Management']);
     $('#nav').replaceChildren(...items.map(([id, n]) => {
         const b = button(n, () => view(id), '');
         b.dataset.page = id;
@@ -214,7 +214,7 @@ async function view(id) {
 }
 function showRooms() {
 
-    app.innerHTML = `<p>PRZESTRZENIE / DOSTĘPNOŚĆ</p><h1>Sale i harmonogram</h1><p>Znajdź przestrzeń na następne spotkanie.</p><div class="grid">${[['Wszystkie sale', rooms.length], ['Wolne', rooms.filter(r => r.status === 'free').length], ['Zajęte lub oczekujące', rooms.filter(r => ['waiting', 'occupied'].includes(r.status)).length]].map(([n, v]) => `<div class="card"><p>${n}</p><div class="metric">${v}</div></div>`).join('')}</div><div class="filters"><input id="search" placeholder="Szukaj sali lub placówki"><select id="statusFilter"><option value="">Wszystkie statusy</option><option value="free">Wolne</option><option value="occupied">Zajęte</option><option value="waiting">Oczekujące</option><option value="disabled">Niedostępne</option></select><input id="minCapacity" type="number" min="1" placeholder="Min. liczba osób"></div><div class="grid" id="roomlist"></div>`;
+    app.innerHTML = `<p>SPACES / AVAILABILITY</p><h1>Rooms & schedules</h1><p>Find the right space for your next meeting.</p><div class="grid">${[['All rooms', rooms.length], ['Available', rooms.filter(r => r.status === 'free').length], ['Occupied or awaiting check-in', rooms.filter(r => ['waiting', 'occupied'].includes(r.status)).length]].map(([n, v]) => `<div class="card"><p>${n}</p><div class="metric">${v}</div></div>`).join('')}</div><div class="filters"><input id="search" placeholder="Search rooms or facilities"><select id="statusFilter"><option value="">All statuses</option><option value="free">Available</option><option value="occupied">Occupied</option><option value="waiting">Awaiting check-in</option><option value="disabled">Unavailable</option></select><input id="minCapacity" type="number" min="1" placeholder="Min. capacity"></div><div class="grid" id="roomlist"></div>`;
     function draw() {
 
         let list = $('#roomlist');
@@ -226,15 +226,15 @@ function showRooms() {
 
             c.className = 'card';
 
-            c.innerHTML = `<div class="room-cover">${icon("building")}${tag(r.status)}</div><div class="room-type">${esc(r.room_type)}</div><h3>${esc(r.name)}</h3><p>${esc(r.facility)}</p>${specs(r)}<details class="equipment-preview booking-fold"><summary>Sprawne wyposażenie</summary><ul>${(r.equipment_summary || []).map(e => `<li>${esc(e.name)} <b>× ${esc(e.quantity)}</b></li>`).join('') || '<li>Brak zarejestrowanego sprzętu</li>'}</ul></details><p>${esc(r.description)}</p><div class="actions"></div>`;
+            c.innerHTML = `<div class="room-cover">${icon("building")}${tag(r.status)}</div><div class="room-type">${esc(r.room_type)}</div><h3>${esc(r.name)}</h3><p>${esc(r.facility)}</p>${specs(r)}<details class="equipment-preview booking-fold"><summary>Working equipment</summary><ul>${(r.equipment_summary || []).map(e => `<li>${esc(e.name)} <b>× ${esc(e.quantity)}</b></li>`).join('') || '<li>No equipment registered</li>'}</ul></details><p>${esc(r.description)}</p><div class="actions"></div>`;
 
-            c.lastChild.append(button('Grafik i rezerwacja', () => roomDetail(r), 'primary'));
+            c.lastChild.append(button('Schedule & booking', () => roomDetail(r), 'primary'));
 
             if (can(r.facility_id))
-                c.lastChild.append(button('Edytuj', () => {
+                c.lastChild.append(button('Edit', () => {
 
-                    let root = open('Edytuj salę');
-                    let ff = form(root, field('name', 'Nazwa') + field('capacity', 'Pojemność', 'number') + roomSpecs() + field('description', 'Opis') + field('public', 'Publiczna', 'checkbox'), async (b) => {
+                    let root = open('Edit room');
+                    let ff = form(root, field('name', 'Name') + field('capacity', 'Capacity', 'number') + roomSpecs() + field('description', 'Description') + field('public', 'Public', 'checkbox'), async (b) => {
 
                         await api('/rooms/' + r.id, 'PATCH', b);
                         modal.close();
@@ -243,7 +243,7 @@ function showRooms() {
                     for (let k of ['name', 'capacity', 'description', 'area_m2', 'ceiling_m', 'floor_label', 'room_type', 'amenities'])
                         ff.elements[k].value = r[k] ?? '';
                     ff.elements.public.checked = r.public;
-                }), button(r.enabled ? 'Wyłącz' : 'Włącz', async () => {
+                }), button(r.enabled ? 'Disable' : 'Enable', async () => {
 
                     await api('/rooms/' + r.id, 'PATCH', {
 
@@ -263,21 +263,21 @@ function showRooms() {
 }
 // Ilustracje poglądowe, nie fotografie rzeczywistych pomieszczeń.
 function roomGallery(r) {
-    const large = /aula|bankiet|targow|widowisk/i.test(r.room_type);
-    const lab = /laboratorium|szkoleniow|wykładow/i.test(r.room_type);
+    const large = /aula|bankiet|targow|widowisk|auditorium|banquet|exhibition|theatre/i.test(r.room_type);
+    const lab = /laboratorium|szkoleniow|wykładow|laboratory|training|lecture/i.test(r.room_type);
     const type = large ? 'auditorium' : lab ? 'classroom' : 'meeting';
     const pictures = [
-        ['assets/gallery/' + type + '.svg', 'Wizualizacja wnętrza'],
-        ['assets/gallery/' + type + '-plan.svg', 'Schemat ustawienia'],
-        ['assets/conference.webp', 'Inspiracja konferencyjna']
+        ['assets/gallery/' + type + '.svg', 'Interior illustration'],
+        ['assets/gallery/' + type + '-plan.svg', 'Layout plan'],
+        ['assets/conference.webp', 'Conference inspiration']
     ];
-    return `<section class="room-gallery" aria-label="Galeria poglądowa">
+    return `<section class="room-gallery" aria-label="Illustrative gallery">
         <img class="gallery-main" src="${pictures[0][0]}" alt="${pictures[0][1]}" loading="lazy">
         <div class="gallery-thumbs">${pictures.map(([src, label], i) => `
             <button type="button" class="gallery-thumb" data-src="${src}" data-label="${label}" aria-pressed="${i === 0}">
                 <img src="${src}" alt="" loading="lazy"><span>${label}</span>
             </button>`).join('')}</div>
-        <small>Materiały poglądowe · nie przedstawiają rzeczywistej sali.</small>
+        <small>Illustrative images only; not photos of the actual room.</small>
     </section>`;
 }
 function bindGallery(root) {
@@ -292,10 +292,10 @@ function bindGallery(root) {
         };
     });
 }
-const money = value => new Intl.NumberFormat('pl-PL', { style: 'currency', currency: 'PLN' }).format(value);
+const money = value => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'PLN' }).format(value);
 async function roomDetail(r) {
     const root = open(r.name);
-    root.innerHTML += '<p>Ładowanie szczegółów…</p>';
+    root.innerHTML += '<p>Loading details…</p>';
     const [schedule, equipment, services] = await Promise.all([
         api('/rooms/' + r.id + '/schedule'),
         api('/rooms/' + r.id + '/equipment'),
@@ -304,12 +304,12 @@ async function roomDetail(r) {
     root.innerHTML = `<h2>${esc(r.name)}</h2>
         <p class="muted">${esc(r.facility)} · ${esc(r.room_type)}</p>
         ${roomGallery(r)}${specs(r)}<p>${esc(r.description)}</p>
-        <details class="booking-fold"><summary>Grafik przyszłych rezerwacji <span>${schedule.length}</span></summary>
-            <div class="fold-content">${schedule.map(x => `<div class="line"><span>${esc(x.title)}<br>${fmt(x.start_at)} – ${fmt(x.end_at)}</span>${tag(x.status)}</div>`).join('') || '<p>Brak rezerwacji</p>'}</div>
+        <details class="booking-fold"><summary>Upcoming bookings <span>${schedule.length}</span></summary>
+            <div class="fold-content">${schedule.map(x => `<div class="line"><span>${esc(x.title)}<br>${fmt(x.start_at)} – ${fmt(x.end_at)}</span>${tag(x.status)}</div>`).join('') || '<p>No bookings</p>'}</div>
         </details>
-        <details class="booking-fold"><summary>Wyposażenie sali <span>${equipment.length} szt.</span></summary>
-            <div class="fold-content"><input class="equipment-search" placeholder="Szukaj sprzętu lub numeru" aria-label="Szukaj sprzętu">
-            <div class="equipment-scroll">${equipment.map(e => `<div class="line equipment-item"><span>${esc(e.name)}<small>${esc(e.inventory_no)}</small></span>${tag(e.current_status)}</div>`).join('') || '<p>Brak sprzętu</p>'}</div></div>
+        <details class="booking-fold"><summary>Room equipment <span>${equipment.length} items</span></summary>
+            <div class="fold-content"><input class="equipment-search" placeholder="Search equipment or inventory number" aria-label="Search equipment">
+            <div class="equipment-scroll">${equipment.map(e => `<div class="line equipment-item"><span>${esc(e.name)}<small>${esc(e.inventory_no)}</small></span>${tag(e.current_status)}</div>`).join('') || '<p>No equipment</p>'}</div></div>
         </details>`;
     bindGallery(root);
     const search = root.querySelector('.equipment-search');
@@ -320,16 +320,16 @@ async function roomDetail(r) {
         });
     };
     if (!r.enabled) return;
-    const serviceHtml = `<section class="booking-services"><h3>Usługi dodatkowe</h3>
-        <p>Opcjonalnie wybierz usługi placówki i podaj ilość zgodnie z jednostką w nazwie.</p>
+    const serviceHtml = `<section class="booking-services"><h3>Additional services</h3>
+        <p>Select optional services and enter quantities according to the unit shown.</p>
         ${services.map(s => `<div class="service-choice" data-id="${esc(s.id)}" data-price="${esc(s.price)}">
-            <label><input type="checkbox" class="service-select"><span>${esc(s.name)}<small>${money(Number(s.price))} / jednostka</small></span></label>
-            <label class="service-quantity">Ilość<input type="number" min="1" max="100000" step="1" value="1" disabled aria-label="Ilość ${esc(s.name)}"></label>
-        </div>`).join('') || '<p>Brak usług w tej placówce.</p>'}
-        <div class="booking-total"><span>Łącznie za usługi</span><strong>0,00 zł</strong></div>
-        <small>Kwota dotyczy wyłącznie usług dodatkowych. Cena zostanie ustalona przez serwer przy zapisie.</small></section>`;
+            <label><input type="checkbox" class="service-select"><span>${esc(s.name)}<small>${money(Number(s.price))} / unit</small></span></label>
+            <label class="service-quantity">Quantity<input type="number" min="1" max="100000" step="1" value="1" disabled aria-label="Quantity ${esc(s.name)}"></label>
+        </div>`).join('') || '<p>No services available at this facility.</p>'}
+        <div class="booking-total"><span>Services total</span><strong>PLN 0.00</strong></div>
+        <small>This total covers additional services only. Final prices are calculated by the server.</small></section>`;
     const reservationForm = form(root,
-        '<h3>Rezerwacja sali</h3>' + field('title', 'Cel rezerwacji') + field('attendees', 'Liczba uczestników', 'number') + times() + serviceHtml,
+        '<h3>Room booking</h3>' + field('title', 'Booking purpose') + field('attendees', 'Attendees', 'number') + times() + serviceHtml,
         async b => {
             delete b[''];
             const selected = [...reservationForm.querySelectorAll('.service-choice')]
@@ -344,7 +344,7 @@ async function roomDetail(r) {
             } finally {
                 submit.disabled = false;
             }
-        }, 'Zarezerwuj salę');
+        }, 'Book a room');
     reservationForm.classList.add('reservation-form');
     reservationForm.elements.attendees.min = 1;
     reservationForm.elements.attendees.max = r.capacity;
@@ -366,7 +366,7 @@ async function roomDetail(r) {
 async function showReservations() {
 
     let data = await api('/reservations');
-    app.innerHTML = '<h1>Rezerwacje sal</h1><p>Potwierdź obecność w pierwszych 15 minutach od rozpoczęcia.</p>';
+    app.innerHTML = '<h1>Room bookings</h1><p>Check in within the first 15 minutes of your booking.</p>';
     for (let r of data) {
 
 
@@ -386,9 +386,9 @@ async function showReservations() {
                     await view(page);
                 }, 'primary'));
 
-            c.lastChild.append(button('Anuluj', async () => {
+            c.lastChild.append(button('Cancel', async () => {
 
-                if (confirm('Anulować rezerwację?')) {
+                if (confirm('Cancel this booking?')) {
 
 
                     await api('/reservations/' + r.id + '/cancel', 'POST');
@@ -396,19 +396,19 @@ async function showReservations() {
                     await view(page);
 
                 }
-            }), button('Zamów usługę', async () => {
+            }), button('Order a service', async () => {
 
                 let s = await api('/rooms/' + r.room_id + '/services'),
-                    root = open('Zamów usługę');
+                    root = open('Order a service');
                 if (!s.length) {
 
 
-                    root.innerHTML += '<p>Brak dostępnych usług</p>';
+                    root.innerHTML += '<p>No services available</p>';
 
                     return;
 
                 }
-                form(root, select('service_id', 'Usługa', s.map(x => [x.id, x.name + ' · ' + x.price + ' zł'])) + field('quantity', 'Ilość', 'number'), async (b) => {
+                form(root, select('service_id', 'Service', s.map(x => [x.id, x.name + ' · ' + x.price + ' PLN'])) + field('quantity', 'Quantity', 'number'), async (b) => {
 
                     await api('/reservations/' + r.id + '/services', 'POST', b);
                     modal.close();
@@ -422,11 +422,11 @@ async function showReservations() {
 
     }
     if (!data.length)
-        app.innerHTML += '<p>Nie masz jeszcze rezerwacji.</p>';
+        app.innerHTML += '<p>You have no bookings yet.</p>';
 }
 async function showEquipment() {
 
-    app.innerHTML = '<h1>Ewidencja sprzętu</h1><p>Urządzenia, numery inwentarzowe i wypożyczenia.</p>';
+    app.innerHTML = '<h1>Equipment inventory</h1><p>Devices, inventory numbers and loans.</p>';
     let grid = document.createElement('div');
     grid.className = 'grid';
     app.append(grid);
@@ -443,7 +443,7 @@ async function showEquipment() {
             c.innerHTML = `${tag(e.current_status)}<h3>${esc(e.name)}</h3><p>${esc(e.inventory_no)} · ${esc(r.name)}</p><div class="actions"></div>`;
 
             if (e.mobile && e.status === 'available' && r.enabled)
-                c.lastChild.append(button('Wypożycz', () => {
+                c.lastChild.append(button('Borrow', () => {
 
                     let root = open(e.name);
                     form(root, times(), async (b) => {
@@ -455,7 +455,7 @@ async function showEquipment() {
                 }));
 
             if (can(r.facility_id))
-                c.lastChild.append(button('Zmień status', () => form(open(e.name), select('status', 'Stan', ['available', 'broken', 'service', 'retired'].map(s => [s, labels[s]])), async (b) => {
+                c.lastChild.append(button('Change status', () => form(open(e.name), select('status', 'Condition', ['available', 'broken', 'service', 'retired'].map(s => [s, labels[s]])), async (b) => {
 
                     await api('/equipment/' + e.id, 'PATCH', b);
                     modal.close();
@@ -467,7 +467,7 @@ async function showEquipment() {
         }
 
     }
-    app.insertAdjacentHTML('beforeend', '<h2>Wypożyczenia</h2>');
+    app.insertAdjacentHTML('beforeend', '<h2>Equipment loans</h2>');
     for (let b of await api('/equipment-bookings')) {
 
 
@@ -478,7 +478,7 @@ async function showEquipment() {
         c.innerHTML = `<span>${esc(b.name)} · ${fmt(b.start_at)} – ${fmt(b.end_at)}</span>${tag(b.status)}`;
 
         if (b.status === 'booked')
-            c.append(button('Anuluj', async () => {
+            c.append(button('Cancel', async () => {
 
                 await api('/equipment-bookings/' + b.id + '/cancel', 'POST');
                 await view(page);
@@ -490,7 +490,7 @@ async function showEquipment() {
 }
 async function showOrders() {
 
-    app.innerHTML = '<h1>Usługi i zamówienia</h1><p>Catering, backstage i usługi techniczne zamawiasz przy rezerwacji.</p>';
+    app.innerHTML = '<h1>Services & orders</h1><p>Order catering, backstage and technical services when booking.</p>';
     for (let o of await api('/orders')) {
 
 
@@ -498,10 +498,10 @@ async function showOrders() {
 
         c.className = 'card';
 
-        c.innerHTML = `<div class="line"><div><h3>${esc(o.name)}</h3>${esc(o.title)} · ${o.quantity} × ${o.unit_price} zł</div>${tag(o.status)}</div>`;
+        c.innerHTML = `<div class="line"><div><h3>${esc(o.name)}</h3>${esc(o.title)} · ${o.quantity} × ${o.unit_price} PLN</div>${tag(o.status)}</div>`;
 
         if (manager())
-            c.append(button('Zmień status', () => form(open(o.name), select('status', 'Status', ['ordered', 'accepted', 'done', 'cancelled'].map(s => [s, labels[s]])), async (b) => {
+            c.append(button('Change status', () => form(open(o.name), select('status', 'Status', ['ordered', 'accepted', 'done', 'cancelled'].map(s => [s, labels[s]])), async (b) => {
 
                 await api('/orders/' + o.id, 'PATCH', b);
                 modal.close();
@@ -514,11 +514,11 @@ async function showOrders() {
 }
 async function showAdmin() {
 
-    app.innerHTML = '<h1>Zarządzanie placówką</h1><p>Konfiguracja zasobów i kont.</p><div class="actions" id="tools"></div><h2>Placówki</h2>' + facilities.filter(f => can(f.id)).map(f => `<div class="line">${esc(f.name)} <span>${esc(f.address)}</span></div>`).join('') + '<h2>Użytkownicy</h2>';
+    app.innerHTML = '<h1>Facility management</h1><p>Configure resources and accounts.</p><div class="actions" id="tools"></div><h2>Facilities</h2>' + facilities.filter(f => can(f.id)).map(f => `<div class="line">${esc(f.name)} <span>${esc(f.address)}</span></div>`).join('') + '<h2>Users</h2>';
     let tools = $('#tools');
-    let actions = [['Dodaj salę', '/rooms', facilityField() + field('name', 'Nazwa sali') + field('capacity', 'Pojemność', 'number') + roomSpecs() + field('description', 'Opis') + field('public', 'Publiczna', 'checkbox')], ['Dodaj sprzęt', '/equipment', roomField() + field('name', 'Nazwa') + field('inventory_no', 'Numer ewidencyjny') + field('mobile', 'Mobilny', 'checkbox')], ['Dodaj usługę', '/services', facilityField() + field('name', 'Nazwa usługi') + field('price', 'Cena PLN', 'number')], ['Dodaj użytkownika', '/users', facilityField() + field('name', 'Imię i nazwisko') + field('email', 'E-mail', 'email') + field('password', 'Hasło', 'password') + select('role', 'Rola', me.role === 'admin' ? [['manager', 'Kierownik'], ['employee', 'Pracownik']] : [['employee', 'Pracownik']])]];
+    let actions = [['Add room', '/rooms', facilityField() + field('name', 'Room name') + field('capacity', 'Capacity', 'number') + roomSpecs() + field('description', 'Description') + field('public', 'Public', 'checkbox')], ['Add equipment', '/equipment', roomField() + field('name', 'Name') + field('inventory_no', 'Inventory number') + field('mobile', 'Portable', 'checkbox')], ['Add service', '/services', facilityField() + field('name', 'Service name') + field('price', 'Price (PLN)', 'number')], ['Add user', '/users', facilityField() + field('name', 'Full name') + field('email', 'E-mail', 'email') + field('password', 'Password', 'password') + select('role', 'Role', me.role === 'admin' ? [['manager', 'Facility manager'], ['employee', 'Employee']] : [['employee', 'Employee']])]];
     if (me.role === 'admin')
-        actions.unshift(['Dodaj placówkę', '/facilities', field('name', 'Nazwa') + field('address', 'Adres')]);
+        actions.unshift(['Add facility', '/facilities', field('name', 'Name') + field('address', 'Address')]);
     for (let [n, path, fields] of actions)
         tools.append(button(n, () => form(open(n), fields, async (b) => {
 
@@ -549,18 +549,18 @@ async function showDashboard() {
         return bookings.filter(x => !['cancelled','expired'].includes(x.status) && new Date(x.start_at) < end && new Date(x.end_at) > start).length;
     });
     const max = Math.max(1,...days);
-    const metrics = [['calendar','Rezerwacje dziś',dayBookings.length,'Dzisiejszy harmonogram'],['grid','Wolne sale teraz',`${free} / ${rooms.length}`,'Dostępne w tym momencie'],['check','Aktywne rezerwacje',upcoming.filter(x => x.status === 'checked_in').length,'Potwierdzona obecność'],['building','Placówki',facilities.length,'Dostępne lokalizacje']];
-    app.innerHTML = `<div class="hero"><div class="hero-content"><small>TWÓJ WORKSPACE</small><h1>Witaj, <span>${esc(me.name)}</span></h1><p>Zarządzaj salami, rezerwacjami i zasobami w jednym miejscu.</p><div class="actions" id="quick"></div></div></div>
+    const metrics = [['calendar','Bookings today',dayBookings.length,'Today’s schedule'],['grid','Rooms available now',`${free} / ${rooms.length}`,'Currently available'],['check','Active bookings',upcoming.filter(x => x.status === 'checked_in').length,'Checked-in bookings'],['building','Facilities',facilities.length,'Available locations']];
+    app.innerHTML = `<div class="hero"><div class="hero-content"><small>YOUR WORKSPACE</small><h1>Welcome, <span>${esc(me.name)}</span></h1><p>Manage rooms, bookings and resources in one place.</p><div class="actions" id="quick"></div></div></div>
     <div class="dashboard-metrics">${metrics.map(([i,n,v,d],index)=>`<article class="card kpi kpi-${index}"><div class="kpi-icon">${icon(i)}</div><div><strong>${n}</strong><div class="metric">${v}</div><small>${d}</small></div></article>`).join('')}</div>
     <div class="dashboard-panels">
-      <article class="card panel chart-panel"><h3>${icon('calendar')} Grafik tygodniowy</h3><p>Rezerwacje widoczne na Twoim koncie</p><div class="bars">${days.map((n,i)=>`<div class="bar-col"><strong>${n}</strong><div class="bar-track"><div class="bar bar-${i}" data-height="${Math.round(n/max*100)}"></div></div><small>${['Pn','Wt','Śr','Cz','Pt','Sb','Nd'][i]}</small></div>`).join('')}</div></article>
-      <article class="card panel"><h3>${icon('grid')} Dostępność sal</h3><p>Status w czasie bieżącym</p><div class="donut-wrap"><svg viewBox="0 0 120 120" class="donut"><circle cx="60" cy="60" r="47" fill="none" stroke="#dce4ef" stroke-width="15"/><circle cx="60" cy="60" r="47" fill="none" stroke="#438eff" stroke-width="15" pathLength="100" stroke-dasharray="${percent} 100" transform="rotate(-90 60 60)"/><circle cx="60" cy="60" r="47" fill="none" stroke="#1646aa" stroke-width="15" pathLength="100" stroke-dasharray="${busyPercent} 100" stroke-dashoffset="${-percent}" transform="rotate(-90 60 60)"/><text x="60" y="60" text-anchor="middle" class="donut-number">${rooms.length}</text><text x="60" y="76" text-anchor="middle" class="donut-label">sal łącznie</text></svg><div class="legend"><span>● Wolne <b>${free}</b></span><span>● Zajęte / check-in <b>${busy}</b></span><span>● Niedostępne <b>${unavailable}</b></span></div></div></article>
-      <article class="card panel"><h3>${icon('layers')} Sprzęt i zasoby</h3><p>Stan techniczny wyposażenia</p><div class="resource good">Sprawny <b>${count('available')}</b></div><div class="resource warn">Wymaga uwagi <b>${count('broken')+count('service')}</b></div><div class="resource neutral">Wycofany <b>${count('retired')}</b></div></article>
-      <article class="card panel"><h3>${icon('calendar')} Nadchodzące wydarzenia</h3>${upcoming.slice(0,3).map(x=>`<div class="event-preview"><div class="date-tile">${new Date(x.start_at).getDate()}<small>${new Date(x.start_at).toLocaleDateString('pl-PL',{month:'short'})}</small></div><div><strong>${esc(x.title)}</strong><small>${esc(x.room)} · ${fmt(x.start_at)}</small></div></div>`).join('') || '<p class="empty">Brak wydarzeń. Zarezerwuj pierwszą salę.</p>'}</article>
-    </div><article class="card panel"><div class="line table-heading"><h3>${icon('check')} Najbliższe rezerwacje</h3><div id="all-bookings"></div></div><div class="table-scroll"><table class="premium-table"><thead><tr><th>Data i godzina</th><th>Sala</th><th>Wydarzenie</th><th>Rezerwujący</th><th>Uczestnicy</th><th>Status</th></tr></thead><tbody>${upcoming.slice(0,8).map(x=>`<tr><td>${fmt(x.start_at)}</td><td>${esc(x.room)}</td><td>${esc(x.title)}</td><td>${esc(x.booker)}</td><td>${esc(x.attendees ?? '—')}</td><td>${tag(x.status)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nie ma jeszcze nadchodzących rezerwacji.</td></tr>'}</tbody></table></div></article>`;
+      <article class="card panel chart-panel"><h3>${icon('calendar')} Weekly schedule</h3><p>Bookings visible to your account</p><div class="bars">${days.map((n,i)=>`<div class="bar-col"><strong>${n}</strong><div class="bar-track"><div class="bar bar-${i}" data-height="${Math.round(n/max*100)}"></div></div><small>${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i]}</small></div>`).join('')}</div></article>
+      <article class="card panel"><h3>${icon('grid')} Room availability</h3><p>Current status</p><div class="donut-wrap"><svg viewBox="0 0 120 120" class="donut"><circle cx="60" cy="60" r="47" fill="none" stroke="#dce4ef" stroke-width="15"/><circle cx="60" cy="60" r="47" fill="none" stroke="#438eff" stroke-width="15" pathLength="100" stroke-dasharray="${percent} 100" transform="rotate(-90 60 60)"/><circle cx="60" cy="60" r="47" fill="none" stroke="#1646aa" stroke-width="15" pathLength="100" stroke-dasharray="${busyPercent} 100" stroke-dashoffset="${-percent}" transform="rotate(-90 60 60)"/><text x="60" y="60" text-anchor="middle" class="donut-number">${rooms.length}</text><text x="60" y="76" text-anchor="middle" class="donut-label">total rooms</text></svg><div class="legend"><span>● Available <b>${free}</b></span><span>● Occupied / check-in <b>${busy}</b></span><span>● Unavailable <b>${unavailable}</b></span></div></div></article>
+      <article class="card panel"><h3>${icon('layers')} Equipment & resources</h3><p>Equipment condition</p><div class="resource good">Operational <b>${count('available')}</b></div><div class="resource warn">Needs attention <b>${count('broken')+count('service')}</b></div><div class="resource neutral">Retired <b>${count('retired')}</b></div></article>
+      <article class="card panel"><h3>${icon('calendar')} Upcoming events</h3>${upcoming.slice(0,3).map(x=>`<div class="event-preview"><div class="date-tile">${new Date(x.start_at).getDate()}<small>${new Date(x.start_at).toLocaleDateString('en-GB',{month:'short'})}</small></div><div><strong>${esc(x.title)}</strong><small>${esc(x.room)} · ${fmt(x.start_at)}</small></div></div>`).join('') || '<p class="empty">No events yet. Book your first room.</p>'}</article>
+    </div><article class="card panel"><div class="line table-heading"><h3>${icon('check')} Upcoming bookings</h3><div id="all-bookings"></div></div><div class="table-scroll"><table class="premium-table"><thead><tr><th>Date and time</th><th>Room</th><th>Event</th><th>Booked by</th><th>Attendees</th><th>Status</th></tr></thead><tbody>${upcoming.slice(0,8).map(x=>`<tr><td>${fmt(x.start_at)}</td><td>${esc(x.room)}</td><td>${esc(x.title)}</td><td>${esc(x.booker)}</td><td>${esc(x.attendees ?? '—')}</td><td>${tag(x.status)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No upcoming bookings yet.</td></tr>'}</tbody></table></div></article>`;
     document.querySelectorAll('.bar').forEach(el => { el.style.height = el.dataset.height + '%'; });
-    $('#quick').append(button('Zarezerwuj salę', () => view('rooms'), 'primary'), button('Otwórz kalendarz', () => view('calendar')));
-    $('#all-bookings').append(button('Wszystkie rezerwacje →', () => view('reservations')));
+    $('#quick').append(button('Book a room', () => view('rooms'), 'primary'), button('Open calendar', () => view('calendar')));
+    $('#all-bookings').append(button('All bookings →', () => view('reservations')));
 }
 
 try {

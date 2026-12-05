@@ -21,9 +21,9 @@
         function update() {
             const dark = theme === 'dark';
             root.dataset.theme = theme;
-            button.textContent = dark ? '☀ Jasny motyw' : '☾ Ciemny motyw';
+            button.textContent = dark ? '☀ Light theme' : '☾ Dark theme';
             button.setAttribute('aria-pressed', String(dark));
-            button.setAttribute('aria-label', dark ? 'Włącz jasny motyw' : 'Włącz ciemny motyw');
+            button.setAttribute('aria-label', dark ? 'Enable light theme' : 'Enable dark theme');
         }
 
         button.addEventListener('click', () => {
