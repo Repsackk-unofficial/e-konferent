@@ -560,16 +560,17 @@ async function showAdmin() {
             const controls = document.createElement('div');
             controls.className = 'actions';
             controls.append(button('Edit', () => {
-                const roleFields = me.role === 'admin' ? select('role', 'Role', [['manager','Facility manager'],['employee','Employee'],['outsider','External customer']]) + select('facility_id', 'Facility', [['','No facility'], ...facilities.map(f => [f.id,f.name])]) : '';
+                const roleFields = me.role === 'admin' ? select('role', 'Role', [['manager','Facility manager'],['employee','Employee'],['outsider','External customer']]) + select('facility_id', 'Facility', [['','No facility'], ...facilities.map(f => [f.id,f.name])]) : select('role', 'Role', [['employee', 'Employee'], ['manager', 'Facility manager']]);
                 const editor = form(open('Edit user'), field('name','Full name') + field('email','E-mail','email') + field('password','New password (leave blank to keep current)','password').replace('required','') + roleFields, async b => {
+                    if (me.role === 'manager' && b.role === 'manager' && !confirm('Promote ' + u.name + ' to Facility manager? They will receive management permissions for this facility.')) return;
                     await api('/users/' + u.id, 'PATCH', b);
                     modal.close();
                     await view(page);
                 });
                 editor.elements.name.value = u.name;
                 editor.elements.email.value = u.email;
+                editor.elements.role.value = u.role;
                 if (me.role === 'admin') {
-                    editor.elements.role.value = u.role;
                     editor.elements.facility_id.value = u.facility_id ?? '';
                     const toggle = () => {
                         editor.elements.facility_id.disabled = editor.elements.role.value === 'outsider';

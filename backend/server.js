@@ -293,7 +293,13 @@ route('patch', '/users/:id', async r => {
     return managementTransaction(async client => {
         const { rows: [target] } = await client.query('SELECT * FROM users WHERE id=$1 FOR UPDATE', [id]);
         authorizeUserManagement(r.u, target);
-        const role = r.u.role === 'admin' ? (r.body.role ?? target.role) : target.role;
+        const role = r.body.role ?? target.role;
+        if (r.u.role === 'manager') {
+            if (!['employee', 'manager'].includes(role))
+                throw err('Permission denied', 403);
+            if (r.body.facility_id !== undefined && Number(r.body.facility_id) !== target.facility_id)
+                throw err('Cannot transfer users to another facility', 403);
+        }
         if (!['manager', 'employee', 'outsider'].includes(role)) throw err('Invalid role');
         const facilityId = role === 'outsider' ? null : managementId(r.u.role === 'admin' ? (r.body.facility_id ?? target.facility_id) : target.facility_id);
         if (facilityId !== null) {
