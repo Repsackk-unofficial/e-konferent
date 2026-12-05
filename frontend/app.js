@@ -116,7 +116,7 @@ const button = (text, action, cl = 'secondary') => {
 const field = (n, l, t = 'text') => `<label>${l}<input name="${n}" type="${t}" ${t === 'number' ? 'step="any"' : ''} ${t === 'checkbox' ? '' : 'required'}></label>`;
 const roomSpecs = () => field('area_m2', 'Floor area (m²)', 'number') + field('ceiling_m', 'Ceiling height (m)', 'number') + field('floor_label', 'Floor') + field('room_type', 'Room type') + field('amenities', 'Amenities').replace('required', '');
 const specs = r => `<div class="room-specs"><div><small>Capacity</small><strong>${esc(r.capacity)} people</strong></div><div><small>Floor area</small><strong>${esc(r.area_m2 ?? '—')} m²</strong></div><div><small>Height</small><strong>${esc(r.ceiling_m ?? '—')} m</strong></div><div><small>Floor</small><strong>${esc(r.floor_label || '—')}</strong></div></div><div class="amenities">${(r.amenities || '').split(',').filter(Boolean).map(a => `<span>${esc(a.trim())}</span>`).join('')}</div>`;
-const icons = {dashboard:'home',calendar:'calendar',rooms:'grid',reservations:'check',equipment:'monitor',orders:'layers',admin:'settings'};
+const icons = {dashboard:'home',calendar:'calendar',rooms:'grid',reservations:'check',equipment:'monitor',orders:'layers',admin:'settings',reports:'calendar'};
 const paths = {home:'M3 10 12 3 21 10 V21 H15 V14 H9 V21 H3 Z',calendar:'M4 5H20V21H4Z M4 10H20 M8 3V7 M16 3V7',grid:'M3 3H10V10H3Z M14 3H21V10H14Z M3 14H10V21H3Z M14 14H21V21H14Z',check:'M4 5H20V21H4Z M4 10H20 M8 15L11 18 16 13',monitor:'M3 4H21V17H3Z M12 17V21 M7 21H17',layers:'M12 3L22 8 12 13 2 8Z M2 12L12 17 22 12 M2 16L12 21 22 16',settings:'M12 3V6 M12 18V21 M3 12H6 M18 12H21 M5 5L7 7 M17 17L19 19 M19 5L17 7 M7 17L5 19 M12 7A5 5 0 1 0 12 17A5 5 0 1 0 12 7',building:'M4 21V5H15V21 M15 10H20V21 M2 21H22 M8 9H11 M8 13H11 M8 17H11'};
 const icon = name => `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name] || paths.grid}"/></svg>`;
 const select = (n, l, opts) => `<label>${l}<select name="${n}" required>${opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>`;
@@ -184,7 +184,7 @@ async function boot() {
     $('#identity').textContent = me.name + ' / ' + labels[me.role];
     let items = [['dashboard', 'Dashboard'], ['calendar', 'Calendar'], ['rooms', 'Rooms & schedules'], ['reservations', 'Reservations'], ['equipment', 'Equipment'], ['orders', 'Services & orders']];
     if (manager())
-        items.push(['admin', 'Management']);
+        items.push(['reports', 'Reports & analytics'], ['admin', 'Management']);
     $('#nav').replaceChildren(...items.map(([id, n]) => {
         const b = button(n, () => view(id, ''), '');
         b.dataset.page = id;
@@ -229,6 +229,8 @@ async function view(id, filter = id === page ? viewFilter : '') {
         await showEquipment();
     if (id === 'orders')
         await showOrders();
+    if (id === 'reports' && manager())
+        await showReports();
     if (id === 'admin' && manager())
         await showAdmin();
     if (id === 'facilities') {
@@ -708,6 +710,69 @@ async function showAdmin() {
         userList.append(row);
     }
 }
+// Reporting uses only data already authorized by the existing API.
+async function showReports() {
+    if (!manager()) return;
+    const [bookings, inventory] = await Promise.all([
+        api('/reservations'), api('/equipment-summary')
+    ]);
+    if (page !== 'reports') return;
+    const scopedRooms = rooms.filter(r => can(r.facility_id));
+    const scopedFacilities = facilities.filter(f => can(f.id));
+    const today = new Date();
+    const first = new Date(today.getFullYear(), today.getMonth(), 1);
+    const dateValue = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    app.innerHTML = `<h1>Reports & analytics</h1><p>Booking activity, planned room usage and inventory condition.</p>
+        <section class="card"><div class="filters"><label>From<input id="report-from" type="date" value="${dateValue(first)}"></label><label>Through<input id="report-to" type="date" value="${dateValue(today)}"></label><label>Facility<select id="report-facility"><option value="">All managed facilities</option>${scopedFacilities.map(f=>`<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}</select></label></div><div class="actions" id="report-actions"></div><p id="report-error" role="alert"></p></section><div id="report-results"></div>`;
+    let exportRows = [];
+    function draw() {
+        const from = new Date($('#report-from').value+'T00:00:00');
+        const to = new Date($('#report-to').value+'T00:00:00');
+        to.setDate(to.getDate()+1);
+        const facility = $('#report-facility').value;
+        exportRows = [];
+        $('#report-error').textContent = '';
+        if (!Number.isFinite(+from) || !Number.isFinite(+to) || to <= from) {
+            $('#report-error').textContent = 'Select a valid date range.';
+            $('#report-results').replaceChildren();
+            return;
+        }
+        const selectedRooms = scopedRooms.filter(r=>!facility || String(r.facility_id)===facility);
+        const ids = new Set(selectedRooms.map(r=>String(r.id)));
+        const selected = bookings.filter(b=>ids.has(String(b.room_id)) && new Date(b.start_at)<to && new Date(b.end_at)>from);
+        const valid = selected.filter(b=>['booked','checked_in','completed'].includes(b.status));
+        const hours = b => Math.max(0, Math.min(+to,+new Date(b.end_at))-Math.max(+from,+new Date(b.start_at)))/3600000;
+        const totalHours = valid.reduce((sum,b)=>sum+hours(b),0);
+        const noShows = selected.filter(b=>b.status==='expired').length;
+        const cancelled = selected.filter(b=>b.status==='cancelled').length;
+        const rows = selectedRooms.map(r=> {
+            const list = valid.filter(b=>String(b.room_id)===String(r.id));
+            return {room:r.name,facility:scopedFacilities.find(f=>String(f.id)===String(r.facility_id))?.name||'',count:list.length,hours:list.reduce((sum,b)=>sum+hours(b),0)};
+        }).sort((a,b)=>b.hours-a.hours);
+        exportRows = rows.map(r=>[r.facility,r.room,r.count,r.hours.toFixed(2)]);
+        const max = Math.max(1,...rows.map(r=>r.hours));
+        $('#report-results').innerHTML = `<div class="dashboard-metrics">${[['Bookings',selected.length],['Scheduled hours',totalHours.toFixed(1)],['No-shows',noShows],['Cancelled',cancelled]].map(([label,value])=>`<article class="card kpi"><div><strong>${label}</strong><div class="metric">${value}</div></div></article>`).join('')}</div>
+        <article class="card"><h3>Room usage ranking</h3><p>Scheduled hours within the selected period, excluding cancellations and no-shows. Not measured physical occupancy.</p><div class="table-scroll"><table class="premium-table"><thead><tr><th>Facility</th><th>Room</th><th>Bookings</th><th>Scheduled hours</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.facility)}</td><td>${esc(r.room)}</td><td>${r.count}</td><td>${r.hours.toFixed(1)}<progress value="${r.hours}" max="${max}" style="display:block;width:100%;accent-color:#438eff"></progress></td></tr>`).join('')||'<tr><td colspan="4">No rooms in scope.</td></tr>'}</tbody></table></div></article>
+        ${me.role==='admin'&&!facility?`<article class="card"><h3>Equipment condition — current snapshot</h3><p>All facilities; independent of the selected date range.</p>${inventory.map(e=>`<div class="resource">${esc(labels[e.status]||e.status)} <b>${esc(e.count)}</b></div>`).join('')||'<p>No equipment.</p>'}</article>`:'<p>For detailed equipment condition by facility, open Equipment.</p>'}`;
+    }
+    function exportCsv() {
+        if (!exportRows.length) { notice('No report rows to export.'); return; }
+        const cell = value => {
+            let s = String(value ?? '');
+            if (/^[\s]*[=+@-]|^[\t\r\n]/.test(s)) s = "'"+s;
+            return '"'+s.replace(/"/g,'""')+'"';
+        };
+        const csv = '\uFEFF'+[['Facility','Room','Bookings','Scheduled hours'],...exportRows].map(row=>row.map(cell).join(';')).join('\r\n');
+        const url = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+        const a = document.createElement('a');
+        a.href=url; a.download='ekonferent-room-report.csv'; document.body.append(a); a.click(); a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }
+    $('#report-actions').append(button('Export room report CSV',exportCsv,'primary'),button('Open equipment',()=>view('equipment','')));
+    for (const id of ['report-from','report-to','report-facility']) $('#'+id).addEventListener('change',draw);
+    draw();
+}
+
 async function showDashboard() {
     const [bookings, equipment] = await Promise.all([api('/reservations'), api('/equipment-summary')]);
     const now = new Date();
@@ -739,6 +804,7 @@ async function showDashboard() {
     </div><article class="card panel"><div class="line table-heading"><h3>${icon('check')} Upcoming bookings</h3><div id="all-bookings"></div></div><div class="table-scroll"><table class="premium-table"><thead><tr><th>Date and time</th><th>Room</th><th>Event</th><th>Booked by</th><th>Attendees</th><th>Status</th></tr></thead><tbody>${upcoming.slice(0,8).map(x=>`<tr><td>${fmt(x.start_at)}</td><td>${esc(x.room)}</td><td>${esc(x.title)}</td><td>${esc(x.booker)}</td><td>${esc(x.attendees ?? '—')}</td><td>${tag(x.status)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No upcoming bookings yet.</td></tr>'}</tbody></table></div></article>`;
     document.querySelectorAll('.bar').forEach(el => { el.style.height = el.dataset.height + '%'; });
     $('#quick').append(button('Book a room', () => view('rooms'), 'primary'), button('Open calendar', () => view('calendar')));
+    if (manager()) $('#quick').append(button('Reports & analytics', () => view('reports','')));
     $('#all-bookings').append(button('All bookings →', () => view('reservations','upcoming')));
     const targets = [['reservations','today'],['rooms','free'],['reservations','active'],[manager()?'admin':'facilities',''],['calendar',''],['rooms',''],['equipment',''],['reservations','upcoming']];
     const tiles = app.querySelectorAll('.dashboard-metrics > .kpi, .dashboard-panels > .panel');
