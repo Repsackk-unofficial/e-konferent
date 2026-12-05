@@ -14,6 +14,21 @@ dashboardStyle.textContent = `
 #inventory-pagination button:disabled { opacity:.45; cursor:default; }
 @media(prefers-reduced-motion:reduce){.dashboard-link{transition:none}.dashboard-link:hover{transform:none}}
 `;
+dashboardStyle.textContent += `
+.availability-overview { display:grid; grid-template-columns:minmax(220px,1fr) minmax(240px,1fr); gap:24px; align-items:center; margin:18px 0; }
+.availability-chart { display:flex; align-items:center; justify-content:center; gap:24px; flex-wrap:wrap; }
+.availability-chart svg { width:160px; max-width:100%; height:auto; flex:none; }
+.availability-legend { display:grid; gap:8px; }
+.availability-legend button { display:flex; align-items:center; gap:10px; text-align:left; color:inherit; background:var(--surface, #fff); border:1px solid var(--line,#dce4ef); border-radius:10px; padding:9px 12px; }
+.availability-legend button[aria-pressed=true] { border-color:#438eff; box-shadow:0 0 0 1px #438eff; }
+.availability-legend i { width:10px; height:10px; border-radius:50%; flex:none; }
+.availability-legend strong { margin-left:auto; }
+.room-schedule-preview { margin-top:12px; }
+.room-schedule-preview .schedule-results { max-height:320px; overflow:auto; padding:8px 0; }
+.room-schedule-preview .schedule-entry { padding:10px 0; border-bottom:1px solid var(--line,#dce4ef); display:flex; gap:12px; justify-content:space-between; align-items:center; }
+.room-schedule-preview .schedule-entry small { display:block; margin-top:4px; }
+@media(max-width:760px){.availability-overview{grid-template-columns:1fr}.availability-chart{justify-content:flex-start}}
+`;
 document.head.append(dashboardStyle);
 const $ = s => document.querySelector(s),
     app = $('#app'),
@@ -149,7 +164,70 @@ function open(title) {
     return $('#modalbody');
 }
 $('#close').onclick = () => modal.close();
+// Notifications and personal Google Calendar connection.
+const notificationStyle = document.createElement('style');
+notificationStyle.textContent = `
+#notification-toggle { position:relative; display:inline-flex; align-items:center; gap:7px; }
+#notification-count { background:#dc2626;color:white;border-radius:20px;padding:2px 6px;font-size:11px; }
+#notification-panel .notification-list { max-height:50vh;overflow:auto;display:grid;gap:8px; }
+#notification-panel .notification-item { padding:12px;border:1px solid #64748b50;border-radius:12px; }
+#notification-panel .notification-item.unread { border-left:3px solid #438eff; }
+#notification-panel small { display:block;opacity:.8;margin-top:5px; }
+#notification-panel .actions { display:flex;flex-wrap:wrap;gap:8px;margin:12px 0; }
+`;
+document.head.append(notificationStyle);
+const notificationToggle = document.createElement('button');
+notificationToggle.id = 'notification-toggle';
+notificationToggle.type = 'button';
+notificationToggle.className = 'secondary';
+notificationToggle.setAttribute('aria-label','Notifications');
+notificationToggle.innerHTML = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span>Notifications</span><span id="notification-count" hidden></span>';
+notificationToggle.style.display = 'none';
+$('#identity').before(notificationToggle);
+let notificationItems = [];
+async function refreshNotifications() {
+    if (!me) return;
+    const uid = me.id;
+    try {
+        const items = await api('/notifications');
+        if (!me || me.id !== uid) return;
+        notificationItems = items;
+        const unread = items.filter(x => !x.read).length;
+        const count = $('#notification-count');
+        count.textContent = unread > 99 ? '99+' : String(unread);
+        count.hidden = !unread;
+    } catch (e) { console.warn('Notifications:', e.message); }
+}
+function googleCalendarLink(r) {
+    const date = value => new Date(value).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
+    return 'https://calendar.google.com/calendar/render?' + new URLSearchParams({action:'TEMPLATE',text:r.title,dates:date(r.start_at)+'/'+date(r.end_at),location:r.room,details:'E-Konferent booking. Check in during the first 15 minutes.'});
+}
+async function showNotificationCenter() {
+    await refreshNotifications();
+    const root = open('Notifications & calendar');
+    const status = await api('/google/status');
+    root.insertAdjacentHTML('beforeend', `<section id="notification-panel"><div class="card"><h3>Google Calendar</h3><p>${status.connected ? 'Connected. Your upcoming bookings are synced automatically.' : status.configured ? 'Connect your personal Google account to sync your own upcoming room bookings and reminders.' : 'Automatic sync is not configured. You can still add a booking manually from Reservations.'}</p>${status.error ? `<p>${esc(status.error)}</p>` : ''}<div class="actions" id="calendar-actions"></div></div><div class="actions" id="notification-actions"></div><div class="notification-list">${notificationItems.map(n=>`<div class="notification-item ${n.read?'':'unread'}"><strong>${esc(n.title)}</strong><small>${esc(n.booking)} · ${esc(n.room)}</small><small>${esc(fmt(n.start_at))}</small></div>`).join('') || '<p>No notifications yet.</p>'}</div></section>`);
+    const actions = $('#calendar-actions');
+    if (status.connected) {
+        actions.append(button('Sync now', async()=>{await api('/google/sync','POST'); notice('Sync requested. Check Google Calendar shortly.');}),button('Disconnect',async()=>{
+            if (!confirm('Stop syncing? Previously exported events will remain in Google Calendar.')) return;
+            await api('/google/disconnect','POST'); await showNotificationCenter();
+        }));
+    } else if (status.configured) actions.append(button('Connect Google Calendar',async()=>{
+        if (!confirm('Allow E-Konferent to send your booking title, room and dates to your personal Google Calendar?')) return;
+        const result = await api('/google/connect','POST'); window.location.assign(result.url);
+    },'primary'));
+    $('#notification-actions').append(button('Mark all as read',async()=>{
+        await api('/notifications/read','POST',{keys:notificationItems.filter(n=>!n.read).map(n=>n.key)});
+        await showNotificationCenter();
+    }),button('View reservations',async()=>{modal.close();await view('reservations','');}));
+}
+notificationToggle.onclick = run(showNotificationCenter);
+setInterval(()=>{if(me) void refreshNotifications();},30000);
+
 function login(register = false) {
+    notificationToggle.style.display = 'none';
+    notificationItems = [];
 
     $('#sidebar').hidden = true;
     $('#identity').textContent = '';
@@ -179,6 +257,13 @@ function login(register = false) {
     root.append(button(register ? 'Back to sign in' : 'External account', () => login(!register)));
 }
 async function boot() {
+    notificationToggle.style.display = '';
+    void refreshNotifications();
+    const calendarResult = new URLSearchParams(location.search).get('calendar');
+    if (calendarResult) {
+        history.replaceState(null, '', location.pathname);
+        notice(calendarResult === 'connected' ? 'Google Calendar connected. Sync will start automatically.' : 'Google Calendar connection failed. Try again.');
+    }
 
     $('#sidebar').hidden = false;
     $('#identity').textContent = me.name + ' / ' + labels[me.role];
@@ -327,40 +412,80 @@ async function roomEditor(room = null) {
     root.append(footer);
     switchTab(false);
 }
-function showRooms() {
+function availabilityOverview(list, active) {
+    const groups = [
+        ['free', 'Available', '#438eff'],
+        ['occupied', 'Occupied', '#1646aa'],
+        ['waiting', 'Awaiting check-in', '#e5a13c'],
+        ['disabled', 'Unavailable', '#8795ab']
+    ].map(([key, label, color]) => ({key, label, color, count: list.filter(r => r.status === key).length}));
+    let offset = 0;
+    const segments = groups.map(g => {
+        const pct = list.length ? g.count / list.length * 100 : 0;
+        const segment = pct ? `<circle cx="60" cy="60" r="47" fill="none" stroke="${g.color}" stroke-width="15" pathLength="100" stroke-dasharray="${pct} ${100-pct}" stroke-dashoffset="${-offset}" transform="rotate(-90 60 60)"><title>${g.label}: ${g.count}</title></circle>` : '';
+        offset += pct;
+        return segment;
+    }).join('');
+    return `<section class="card availability-overview"><div><h2>Room availability</h2><p>Current status of rooms matching the facility, search and capacity filters. Select a status to filter the room list.</p><div class="availability-legend"><button type="button" data-room-status="" aria-pressed="${active === ''}">All rooms <strong>${list.length}</strong></button>${groups.map(g=>`<button type="button" data-room-status="${g.key}" aria-pressed="${active===g.key}"><i style="background:${g.color}"></i>${g.label}<strong>${g.count}</strong></button>`).join('')}</div></div><div class="availability-chart"><svg viewBox="0 0 120 120" role="img" aria-label="Current room availability"><circle cx="60" cy="60" r="47" fill="none" stroke="#dce4ef" stroke-width="15"/>${segments}<text x="60" y="60" text-anchor="middle" class="donut-number" fill="currentColor">${list.length}</text><text x="60" y="76" text-anchor="middle" class="donut-label" fill="currentColor">total rooms</text></svg><div><h3>${list.length ? Math.round(groups[0].count/list.length*100) : 0}% available</h3><p>${groups[0].count} of ${list.length} rooms available now</p></div></div></section>`;
+}
 
-    app.innerHTML = `<p>SPACES / AVAILABILITY</p><h1>Rooms & schedules</h1><p>Find the right space for your next meeting.</p><div class="grid">${[['All rooms', rooms.length], ['Available', rooms.filter(r => r.status === 'free').length], ['Occupied or awaiting check-in', rooms.filter(r => ['waiting', 'occupied'].includes(r.status)).length]].map(([n, v]) => `<div class="card"><p>${n}</p><div class="metric">${v}</div></div>`).join('')}</div><div class="filters"><input id="search" placeholder="Search rooms or facilities"><select id="statusFilter"><option value="">All statuses</option><option value="busy">Occupied / check-in</option><option value="free">Available</option><option value="occupied">Occupied</option><option value="waiting">Awaiting check-in</option><option value="disabled">Unavailable</option></select><input id="minCapacity" type="number" min="1" placeholder="Min. capacity"></div><div class="grid" id="roomlist"></div>`;
-    function draw() {
+function upcomingRoomBookings(schedule) {
+    return schedule.filter(x => ['booked','checked_in'].includes(x.status) && new Date(x.end_at) > new Date()).sort((a,b)=>new Date(a.start_at)-new Date(b.start_at));
+}
 
-        let list = $('#roomlist');
-        list.replaceChildren();
-        for (let r of rooms.filter(r => (r.name + ' ' + r.facility).toLowerCase().includes($('#search').value.toLowerCase()) && (!$('#statusFilter').value || r.status === $('#statusFilter').value || ($('#statusFilter').value === 'busy' && ['waiting','occupied'].includes(r.status))) && (viewFilter !== 'busy' || ['waiting','occupied'].includes(r.status)) && r.capacity >= Number($('#minCapacity').value || 0))) {
-
-
-            let c = document.createElement('article');
-
-            c.className = 'card';
-
-            c.innerHTML = `<div class="room-cover">${icon("building")}${tag(r.status)}</div><div class="room-type">${esc(r.room_type)}</div><h3>${esc(r.name)}</h3><p>${esc(r.facility)}</p>${specs(r)}<details class="equipment-preview booking-fold"><summary>Working equipment</summary><ul>${(r.equipment_summary || []).map(e => `<li>${esc(e.name)} <b>× ${esc(e.quantity)}</b></li>`).join('') || '<li>No equipment registered</li>'}</ul></details><p>${esc(r.description)}</p><div class="actions"></div>`;
-
-            c.lastChild.append(button('Schedule & booking', () => roomDetail(r), 'primary'));
-
-            if (can(r.facility_id))
-                c.lastChild.append(button('Edit', () => roomEditor(r)), button(r.enabled ? 'Disable' : 'Enable', async () => {
-
-                    await api('/rooms/' + r.id, 'PATCH', {
-
-                        enabled: !r.enabled
-                    });
-                    await view(page);
-                }));
-
-            list.append(c);
-
+function roomSchedulePreview(r) {
+    const details = document.createElement('details');
+    details.className = 'booking-fold room-schedule-preview';
+    details.innerHTML = '<summary>Upcoming reservations</summary><div class="schedule-results" aria-live="polite"></div>';
+    let request = 0;
+    details.addEventListener('toggle', async () => {
+        if (!details.open) return;
+        const current = ++request;
+        const result = details.querySelector('.schedule-results');
+        result.textContent = 'Loading reservations…';
+        try {
+            const bookings = upcomingRoomBookings(await api('/rooms/' + encodeURIComponent(r.id) + '/schedule'));
+            if (current !== request || !details.isConnected) return;
+            result.innerHTML = bookings.map(x=>`<div class="schedule-entry"><div><strong>${esc(x.title === 'Rezerwacja' ? 'Reserved' : x.title)}</strong><small>${esc(fmt(x.start_at))} – ${esc(fmt(x.end_at))}</small></div>${tag(x.status)}</div>`).join('') || '<p>No upcoming reservations.</p>';
+            details.querySelector('summary').textContent = `Upcoming reservations (${bookings.length})`;
+        } catch (error) {
+            if (current === request) result.textContent = 'Unable to load reservations. Close and reopen to retry. ' + error.message;
         }
+    });
+    return details;
+}
+
+function showRooms() {
+    app.innerHTML = `<p>SPACES / AVAILABILITY</p><h1>Rooms & schedules</h1><p>Find the right space for your next meeting.</p><div id="room-availability-overview"></div><div class="filters"><input id="search" placeholder="Search rooms or facilities"><select id="roomFacility" aria-label="Facility"><option value="">All facilities</option>${facilities.map(f=>`<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}</select><select id="statusFilter"><option value="">All statuses</option><option value="busy">Occupied / check-in</option><option value="free">Available</option><option value="occupied">Occupied</option><option value="waiting">Awaiting check-in</option><option value="disabled">Unavailable</option></select><input id="minCapacity" type="number" min="1" placeholder="Min. capacity"></div><p id="room-count" aria-live="polite"></p><div class="grid" id="roomlist"></div>`;
+    function draw() {
+        const term = $('#search').value.toLowerCase();
+        const facility = $('#roomFacility').value;
+        const status = $('#statusFilter').value;
+        const matching = rooms.filter(r => (r.name + ' ' + r.facility).toLowerCase().includes(term) && (!facility || String(r.facility_id) === facility) && r.capacity >= Number($('#minCapacity').value || 0));
+        $('#room-availability-overview').innerHTML = availabilityOverview(matching, status);
+        $('#room-availability-overview').querySelectorAll('[data-room-status]').forEach(b=>b.onclick=()=>{ $('#statusFilter').value=b.dataset.roomStatus; viewFilter=b.dataset.roomStatus; draw(); });
+        const filtered = matching.filter(r=>!status || r.status===status || status==='busy' && ['waiting','occupied'].includes(r.status));
+        $('#room-count').textContent = `${filtered.length} of ${matching.length} rooms shown`;
+        const list = $('#roomlist');
+        list.replaceChildren();
+        for (const r of filtered) {
+            const c = document.createElement('article');
+            c.className = 'card';
+            c.innerHTML = `<div class="room-cover">${icon("building")}${tag(r.status)}</div><div class="room-type">${esc(r.room_type)}</div><h3>${esc(r.name)}</h3><p>${esc(r.facility)}</p>${specs(r)}<details class="equipment-preview booking-fold"><summary>Working equipment</summary><ul>${(r.equipment_summary || []).map(e => `<li>${esc(e.name)} <b>× ${esc(e.quantity)}</b></li>`).join('') || '<li>No equipment registered</li>'}</ul></details><p>${esc(r.description)}</p><div class="actions"></div>`;
+            const actions = c.lastChild;
+            c.insertBefore(roomSchedulePreview(r), actions);
+            actions.append(button('Schedule & booking', () => roomDetail(r), 'primary'));
+            if (can(r.facility_id)) actions.append(button('Edit', () => roomEditor(r)), button(r.enabled ? 'Disable' : 'Enable', async () => {
+                await api('/rooms/' + r.id, 'PATCH', {enabled: !r.enabled});
+                await view(page);
+            }));
+            list.append(c);
+        }
+        if (!filtered.length) list.textContent = 'No rooms match your filters.';
     }
     $('#search').oninput = draw;
-    $('#statusFilter').value = ['free','disabled','busy'].includes(viewFilter) ? viewFilter : '';
+    $('#roomFacility').onchange = draw;
+    $('#statusFilter').value = ['free','disabled','busy','occupied','waiting'].includes(viewFilter) ? viewFilter : '';
     $('#statusFilter').onchange = () => { viewFilter = $('#statusFilter').value; draw(); };
     $('#minCapacity').oninput = draw;
     draw();
@@ -443,6 +568,7 @@ async function roomDetail(r) {
             submit.disabled = true;
             try {
                 await api('/reservations', 'POST', {...b, room_id: r.id, services: selected});
+                void refreshNotifications();
                 modal.close();
                 await view('reservations');
             } finally {
@@ -497,10 +623,20 @@ async function showReservations() {
         if (['booked', 'checked_in'].includes(r.status)) {
 
 
+            if (r.user_id === me.id && new Date(r.end_at) > new Date()) {
+                const link = document.createElement('a');
+                link.className = 'secondary';
+                link.textContent = 'Add to Google Calendar';
+                link.href = googleCalendarLink(r);
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                c.lastChild.append(link);
+            }
             if (r.status === 'booked')
                 c.lastChild.append(button('Check-in', async () => {
 
                     await api('/reservations/' + r.id + '/checkin', 'POST');
+                    void refreshNotifications();
                     await view(page);
                 }, 'primary'));
 
@@ -510,6 +646,7 @@ async function showReservations() {
 
 
                     await api('/reservations/' + r.id + '/cancel', 'POST');
+                    void refreshNotifications();
 
                     await view(page);
 
@@ -843,6 +980,6 @@ catch {
 }
 setInterval(() => {
 
-    if (me && page === 'rooms' && !modal.open && !$('#search')?.value && !$('#statusFilter')?.value && !$('#minCapacity')?.value && !document.activeElement?.matches('input,select'))
+    if (me && page === 'rooms' && !modal.open && !$('#search')?.value && !$('#statusFilter')?.value && !$('#minCapacity')?.value && !$('#roomFacility')?.value && !app.querySelector('details[open]') && !document.activeElement?.matches('input,select,button,summary'))
         run(() => view('rooms'))();
 }, 30000);
