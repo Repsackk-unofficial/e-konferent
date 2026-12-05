@@ -1,11 +1,28 @@
 import { renderCalendar } from './calendar.js';
+const dashboardStyle = document.createElement('style');
+dashboardStyle.textContent = `
+.dashboard-link { cursor:pointer; position:relative; transition:transform .18s ease, box-shadow .18s ease, border-color .18s ease; text-align:left; color:inherit; }
+.dashboard-link:hover { transform:translateY(-3px); border-color:#438eff; box-shadow:0 12px 30px #2563eb20; }
+.dashboard-link:focus-visible { outline:2px solid #438eff; outline-offset:3px; }
+.dashboard-hint { display:block; margin-top:12px; color:var(--blue,#2563eb); font-weight:600; }
+.dashboard-link .resource:hover { outline:1px solid #438eff; }
+#inventory-stats button { display:flex; flex-direction:column; align-items:flex-start; background:var(--surface,#fff); }
+#inventory-count { padding:12px 0; color:var(--muted,#64748b); font-size:13px; }
+#inventory-list td { vertical-align:middle; }
+#inventory-list button { margin:3px; white-space:nowrap; }
+#inventory-pagination { justify-content:flex-end; padding-top:12px; }
+#inventory-pagination button:disabled { opacity:.45; cursor:default; }
+@media(prefers-reduced-motion:reduce){.dashboard-link{transition:none}.dashboard-link:hover{transform:none}}
+`;
+document.head.append(dashboardStyle);
 const $ = s => document.querySelector(s),
     app = $('#app'),
     modal = $('#modal');
 let me,
     rooms = [],
     facilities = [],
-    page = 'rooms';
+    page = 'rooms',
+    viewFilter = '';
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({
 
     '&': '&amp;',
@@ -169,12 +186,12 @@ async function boot() {
     if (manager())
         items.push(['admin', 'Management']);
     $('#nav').replaceChildren(...items.map(([id, n]) => {
-        const b = button(n, () => view(id), '');
+        const b = button(n, () => view(id, ''), '');
         b.dataset.page = id;
         b.innerHTML = icon(icons[id]) + `<span>${esc(n)}</span>`;
         return b;
     }));
-    await view('dashboard');
+    await view('dashboard','');
 }
 $('#logout').onclick = run(async () => {
 
@@ -182,12 +199,15 @@ $('#logout').onclick = run(async () => {
     me = null;
     login();
 });
-async function view(id) {
+async function view(id, filter = id === page ? viewFilter : '') {
+
+    viewFilter = filter;
 
     page = id;
     document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.page === id));
     [rooms, facilities] = await Promise.all([api('/rooms'), api('/facilities')]);
     app.innerHTML = '';
+    window.scrollTo(0, 0);
     if (id === 'dashboard')
         await showDashboard();
     if (id === 'calendar')
@@ -209,8 +229,12 @@ async function view(id) {
         await showEquipment();
     if (id === 'orders')
         await showOrders();
-    if (id === 'admin')
+    if (id === 'admin' && manager())
         await showAdmin();
+    if (id === 'facilities') {
+        app.innerHTML = '<h1>Facilities</h1><p>Browse available locations.</p><div class="grid" id="facility-directory"></div>';
+        for (const f of facilities) { const c = document.createElement('article'); c.className='card'; c.innerHTML=`<h3>${esc(f.name)}</h3><p>${esc(f.address)}</p><p>${rooms.filter(r=>r.facility_id===f.id).length} visible rooms</p>`; c.append(button('View rooms',async()=>{await view('rooms',''); $('#search').value=f.name; $('#search').dispatchEvent(new Event('input'));})); $('#facility-directory').append(c); }
+    }
 }
 // Two-step room editor. Equipment is staged locally until the room is saved.
 async function roomEditor(room = null) {
@@ -303,12 +327,12 @@ async function roomEditor(room = null) {
 }
 function showRooms() {
 
-    app.innerHTML = `<p>SPACES / AVAILABILITY</p><h1>Rooms & schedules</h1><p>Find the right space for your next meeting.</p><div class="grid">${[['All rooms', rooms.length], ['Available', rooms.filter(r => r.status === 'free').length], ['Occupied or awaiting check-in', rooms.filter(r => ['waiting', 'occupied'].includes(r.status)).length]].map(([n, v]) => `<div class="card"><p>${n}</p><div class="metric">${v}</div></div>`).join('')}</div><div class="filters"><input id="search" placeholder="Search rooms or facilities"><select id="statusFilter"><option value="">All statuses</option><option value="free">Available</option><option value="occupied">Occupied</option><option value="waiting">Awaiting check-in</option><option value="disabled">Unavailable</option></select><input id="minCapacity" type="number" min="1" placeholder="Min. capacity"></div><div class="grid" id="roomlist"></div>`;
+    app.innerHTML = `<p>SPACES / AVAILABILITY</p><h1>Rooms & schedules</h1><p>Find the right space for your next meeting.</p><div class="grid">${[['All rooms', rooms.length], ['Available', rooms.filter(r => r.status === 'free').length], ['Occupied or awaiting check-in', rooms.filter(r => ['waiting', 'occupied'].includes(r.status)).length]].map(([n, v]) => `<div class="card"><p>${n}</p><div class="metric">${v}</div></div>`).join('')}</div><div class="filters"><input id="search" placeholder="Search rooms or facilities"><select id="statusFilter"><option value="">All statuses</option><option value="busy">Occupied / check-in</option><option value="free">Available</option><option value="occupied">Occupied</option><option value="waiting">Awaiting check-in</option><option value="disabled">Unavailable</option></select><input id="minCapacity" type="number" min="1" placeholder="Min. capacity"></div><div class="grid" id="roomlist"></div>`;
     function draw() {
 
         let list = $('#roomlist');
         list.replaceChildren();
-        for (let r of rooms.filter(r => (r.name + ' ' + r.facility).toLowerCase().includes($('#search').value.toLowerCase()) && (!$('#statusFilter').value || r.status === $('#statusFilter').value) && r.capacity >= Number($('#minCapacity').value || 0))) {
+        for (let r of rooms.filter(r => (r.name + ' ' + r.facility).toLowerCase().includes($('#search').value.toLowerCase()) && (!$('#statusFilter').value || r.status === $('#statusFilter').value || ($('#statusFilter').value === 'busy' && ['waiting','occupied'].includes(r.status))) && (viewFilter !== 'busy' || ['waiting','occupied'].includes(r.status)) && r.capacity >= Number($('#minCapacity').value || 0))) {
 
 
             let c = document.createElement('article');
@@ -334,7 +358,8 @@ function showRooms() {
         }
     }
     $('#search').oninput = draw;
-    $('#statusFilter').onchange = draw;
+    $('#statusFilter').value = ['free','disabled','busy'].includes(viewFilter) ? viewFilter : '';
+    $('#statusFilter').onchange = () => { viewFilter = $('#statusFilter').value; draw(); };
     $('#minCapacity').oninput = draw;
     draw();
 }
@@ -444,7 +469,21 @@ async function showReservations() {
 
     let data = await api('/reservations');
     app.innerHTML = '<h1>Room bookings</h1><p>Check in within the first 15 minutes of your booking.</p>';
-    for (let r of data) {
+    app.insertAdjacentHTML('beforeend', `<div class="filters"><input id="booking-search" placeholder="Search event, room or booker"><select id="booking-filter"><option value="">All bookings</option><option value="today">Today</option><option value="active">Active / checked in</option><option value="upcoming">Upcoming</option></select></div><div id="booking-list"></div>`);
+    const bookingList = $('#booking-list');
+    const bookingFilter = $('#booking-filter');
+    bookingFilter.value = viewFilter;
+    function drawBookings() {
+    bookingList.replaceChildren();
+    const now = new Date(), today = new Date(now), tomorrow = new Date(now);
+    today.setHours(0,0,0,0); tomorrow.setHours(24,0,0,0);
+    const query = $('#booking-search').value.toLowerCase();
+    const filtered = data.filter(r => {
+        const live = ['booked','checked_in'].includes(r.status) && new Date(r.end_at) > now;
+        return `${r.title} ${r.room} ${r.booker}`.toLowerCase().includes(query) &&
+            (viewFilter === 'today' ? !['cancelled','expired'].includes(r.status) && new Date(r.start_at) < tomorrow && new Date(r.end_at) > today : viewFilter === 'active' ? live && r.status === 'checked_in' : viewFilter === 'upcoming' ? live : true);
+    });
+    for (let r of filtered) {
 
 
         let c = document.createElement('div');
@@ -495,55 +534,57 @@ async function showReservations() {
 
         }
 
-        app.append(c);
-
+        bookingList.append(c);
     }
-    if (!data.length)
-        app.innerHTML += '<p>You have no bookings yet.</p>';
+    if (!filtered.length) bookingList.innerHTML = '<p class="card">No matching bookings.</p>';
+    }
+    bookingFilter.onchange = () => { viewFilter = bookingFilter.value; drawBookings(); };
+    $('#booking-search').oninput = drawBookings;
+    drawBookings();
 }
 async function showEquipment() {
 
     app.innerHTML = '<h1>Equipment inventory</h1><p>Devices, inventory numbers and loans.</p>';
-    let grid = document.createElement('div');
-    grid.className = 'grid';
-    app.append(grid);
-    for (let r of rooms) {
-
-
-        for (let e of await api('/rooms/' + r.id + '/equipment')) {
-
-
-            let c = document.createElement('div');
-
-            c.className = 'card';
-
-            c.innerHTML = `${tag(e.current_status)}<h3>${esc(e.name)}</h3><p>${esc(e.inventory_no)} · ${esc(r.name)}</p><div class="actions"></div>`;
-
-            if (e.mobile && e.status === 'available' && r.enabled)
-                c.lastChild.append(button('Borrow', () => {
-
-                    let root = open(e.name);
-                    form(root, times(), async (b) => {
-
-                        await api('/equipment/' + e.id + '/book', 'POST', b);
-                        modal.close();
-                        await view(page);
-                    });
-                }));
-
-            if (can(r.facility_id))
-                c.lastChild.append(button('Change status', () => form(open(e.name), select('status', 'Condition', ['available', 'broken', 'service', 'retired'].map(s => [s, labels[s]])), async (b) => {
-
-                    await api('/equipment/' + e.id, 'PATCH', b);
-                    modal.close();
-                    await view(page);
-                })));
-
-            grid.append(c);
-
-        }
-
+    app.insertAdjacentHTML('beforeend', `<div id="inventory-stats" class="dashboard-metrics"></div><div class="card"><div class="filters"><input id="inventory-search" placeholder="Search name or inventory number"><select id="inventory-facility"><option value="">All facilities</option>${facilities.map(f=>`<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}</select><select id="inventory-status"><option value="">All conditions</option><option value="available">Operational</option><option value="attention">Needs attention</option><option value="retired">Retired</option><option value="in_use">In use</option></select></div><div id="inventory-count" aria-live="polite"></div><div class="table-scroll"><table class="premium-table"><thead><tr><th>Equipment</th><th>Inventory no.</th><th>Facility / room</th><th>Type</th><th>Condition</th><th>Actions</th></tr></thead><tbody id="inventory-list"></tbody></table></div><div class="actions" id="inventory-pagination"></div></div>`);
+    $('#inventory-count').textContent = 'Loading inventory…';
+    const devices = [];
+    // Limit parallel requests, retaining existing API authorization.
+    for (let i = 0; i < rooms.length; i += 8) {
+        const batch = await Promise.all(rooms.slice(i,i+8).map(async r => (await api('/rooms/' + r.id + '/equipment')).map(e => ({e,r}))));
+        devices.push(...batch.flat());
     }
+    if (page !== 'equipment') return;
+    const conditions = [['','All equipment'],['available','Operational'],['attention','Needs attention'],['retired','Retired']];
+    const matches = (e,f) => !f || (f === 'attention' ? ['broken','service'].includes(e.status) : f === 'in_use' ? e.current_status === f : e.status === f);
+    let index = 0;
+    const status = $('#inventory-status');
+    status.value = viewFilter;
+    for (const [key,label] of conditions) {
+        const tile = button('', () => { status.value = key; viewFilter = key; index = 0; draw(); }, 'card kpi dashboard-link');
+        tile.innerHTML = `<span>${label}</span><strong class="metric">${devices.filter(({e})=>matches(e,key)).length}</strong><small>View equipment →</small>`;
+        $('#inventory-stats').append(tile);
+    }
+    function draw() {
+        const q = $('#inventory-search').value.trim().toLowerCase(), f = $('#inventory-facility').value;
+        const rows = devices.filter(({e,r}) => matches(e,status.value) && (!f || String(r.facility_id) === f) && `${e.name} ${e.inventory_no} ${r.name} ${r.facility}`.toLowerCase().includes(q));
+        const pages = Math.max(1,Math.ceil(rows.length/25));
+        index = Math.min(index,pages-1);
+        $('#inventory-count').textContent = `${rows.length} devices · Page ${index+1} of ${pages}`;
+        const list = $('#inventory-list'); list.replaceChildren();
+        for (const {e,r} of rows.slice(index*25,index*25+25)) {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `<td><strong>${esc(e.name)}</strong></td><td>${esc(e.inventory_no)}</td><td>${esc(r.facility)}<br><small>${esc(r.name)}</small></td><td>${e.mobile?'Portable':'Fixed'}</td><td>${tag(e.current_status)}</td><td></td>`;
+            if (e.mobile && e.status === 'available' && r.enabled) tr.lastChild.append(button('Borrow', () => form(open(e.name),times(),async b=>{ await api('/equipment/'+e.id+'/book','POST',b); modal.close(); await view(page); })));
+            if (can(r.facility_id)) tr.lastChild.append(button('Change status', () => { const editor = form(open(e.name),select('status','Condition',['available','broken','service','retired'].map(s=>[s,labels[s]])),async b=>{ await api('/equipment/'+e.id,'PATCH',b); modal.close(); await view(page); }); editor.elements.status.value=e.status; }));
+            list.append(tr);
+        }
+        if (!rows.length) list.innerHTML = '<tr><td colspan="6">No matching equipment.</td></tr>';
+        const prev = button('← Previous',()=>{index--;draw();}), next = button('Next →',()=>{index++;draw();});
+        prev.disabled=index===0; next.disabled=index>=pages-1;
+        $('#inventory-pagination').replaceChildren(prev,next);
+    }
+    for (const id of ['inventory-search','inventory-facility','inventory-status']) $('#'+id).addEventListener(id==='inventory-search'?'input':'change',()=>{ viewFilter=status.value;index=0;draw(); });
+    draw();
     app.insertAdjacentHTML('beforeend', '<h2>Equipment loans</h2>');
     for (let b of await api('/equipment-bookings')) {
 
@@ -698,7 +739,26 @@ async function showDashboard() {
     </div><article class="card panel"><div class="line table-heading"><h3>${icon('check')} Upcoming bookings</h3><div id="all-bookings"></div></div><div class="table-scroll"><table class="premium-table"><thead><tr><th>Date and time</th><th>Room</th><th>Event</th><th>Booked by</th><th>Attendees</th><th>Status</th></tr></thead><tbody>${upcoming.slice(0,8).map(x=>`<tr><td>${fmt(x.start_at)}</td><td>${esc(x.room)}</td><td>${esc(x.title)}</td><td>${esc(x.booker)}</td><td>${esc(x.attendees ?? '—')}</td><td>${tag(x.status)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No upcoming bookings yet.</td></tr>'}</tbody></table></div></article>`;
     document.querySelectorAll('.bar').forEach(el => { el.style.height = el.dataset.height + '%'; });
     $('#quick').append(button('Book a room', () => view('rooms'), 'primary'), button('Open calendar', () => view('calendar')));
-    $('#all-bookings').append(button('All bookings →', () => view('reservations')));
+    $('#all-bookings').append(button('All bookings →', () => view('reservations','upcoming')));
+    const targets = [['reservations','today'],['rooms','free'],['reservations','active'],[manager()?'admin':'facilities',''],['calendar',''],['rooms',''],['equipment',''],['reservations','upcoming']];
+    const tiles = app.querySelectorAll('.dashboard-metrics > .kpi, .dashboard-panels > .panel');
+    tiles.forEach((tile,i) => {
+        tile.classList.add('dashboard-link');
+        tile.tabIndex=0;
+        tile.setAttribute('role','button');
+        tile.setAttribute('aria-label','Open '+(tile.querySelector('h3,strong')?.textContent || 'details'));
+        const go = run(()=>view(...targets[i]));
+        tile.addEventListener('click',go);
+        tile.addEventListener('keydown',e=>{if(e.target===tile && ['Enter',' '].includes(e.key)){e.preventDefault();go();}});
+        tile.insertAdjacentHTML('beforeend','<small class="dashboard-hint">View details →</small>');
+    });
+    // Individual status rows provide more specific shortcuts.
+    const shortcuts = [['.resource.good','equipment','available'],['.resource.warn','equipment','attention'],['.resource.neutral','equipment','retired']];
+    shortcuts.forEach(([selector,destination,filter])=>{
+        const el=app.querySelector(selector); if(!el)return;
+        const go=run(e=>{e.stopPropagation();return view(destination,filter);});
+        el.addEventListener('click',go);
+    });
 }
 
 try {
