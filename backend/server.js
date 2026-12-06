@@ -372,11 +372,20 @@ async function addRoomEquipment(client, roomId, items) {
             [roomId, name, prefix || `ROOM-${roomId}`, item.mobile, status, quantity]);
     }
 }
+function rentalRate(value, isPublic) {
+    if (value === undefined || value === null || value === '') {
+        if (isPublic) throw err('Enter an hourly rental rate');
+        return null;
+    }
+    const text = String(value);
+    if (!/^\d{1,8}(\.\d{1,2})?$/.test(text)) throw err('Invalid hourly rental rate');
+    return text;
+}
 route('post', '/rooms', async r => {
     const b = r.body;
     requireScope(r.u, b.facility_id);
     return managementTransaction(async client => {
-        const { rows } = await client.query('INSERT INTO rooms(facility_id,name,capacity,description,public,area_m2,ceiling_m,floor_label,room_type,amenities) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *', [b.facility_id, b.name, b.capacity, b.description || '', !!b.public, b.area_m2 || null, b.ceiling_m || null, b.floor_label || '', b.room_type || 'Meeting room', b.amenities || '']);
+        const { rows } = await client.query('INSERT INTO rooms(facility_id,name,capacity,description,public,area_m2,ceiling_m,floor_label,room_type,amenities,hourly_rate) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *', [b.facility_id, b.name, b.capacity, b.description || '', !!b.public, b.area_m2 || null, b.ceiling_m || null, b.floor_label || '', b.room_type || 'Meeting room', b.amenities || '', rentalRate(b.hourly_rate, !!b.public)]);
         await addRoomEquipment(client, rows[0].id, b.equipment);
         return rows;
     });
@@ -394,7 +403,7 @@ route('patch', '/rooms/:id', async (r) => {
     requireScope(r.u, x.facility_id);
     let b = r.body;
     return managementTransaction(async client => {
-        const { rows } = await client.query('UPDATE rooms SET enabled=$2,name=$3,capacity=$4,description=$5,public=$6,area_m2=$7,ceiling_m=$8,floor_label=$9,room_type=$10,amenities=$11 WHERE id=$1 RETURNING *', [x.id, b.enabled ?? x.enabled, b.name ?? x.name, b.capacity ?? x.capacity, b.description ?? x.description, b.public ?? x.public, b.area_m2 === '' ? null : b.area_m2 ?? x.area_m2, b.ceiling_m === '' ? null : b.ceiling_m ?? x.ceiling_m, b.floor_label ?? x.floor_label, b.room_type ?? x.room_type, b.amenities ?? x.amenities]);
+        const { rows } = await client.query('UPDATE rooms SET enabled=$2,name=$3,capacity=$4,description=$5,public=$6,area_m2=$7,ceiling_m=$8,floor_label=$9,room_type=$10,amenities=$11,hourly_rate=$12 WHERE id=$1 RETURNING *', [x.id, b.enabled ?? x.enabled, b.name ?? x.name, b.capacity ?? x.capacity, b.description ?? x.description, b.public ?? x.public, b.area_m2 === '' ? null : b.area_m2 ?? x.area_m2, b.ceiling_m === '' ? null : b.ceiling_m ?? x.ceiling_m, b.floor_label ?? x.floor_label, b.room_type ?? x.room_type, b.amenities ?? x.amenities, rentalRate(b.hourly_rate ?? x.hourly_rate, b.public ?? x.public)]);
         await addRoomEquipment(client, x.id, b.equipment);
         return rows;
     });
@@ -483,7 +492,7 @@ route('post', '/reservations', async (r) => {
 route('get', '/reservations', async (r) => {
 
     await expire();
-    return q('SELECT x.*,rooms.name room,rooms.facility_id,users.name booker FROM reservations x JOIN rooms ON rooms.id=x.room_id JOIN users ON users.id=x.user_id WHERE x.user_id=$1 OR $2 OR ($3 AND rooms.facility_id=$4) ORDER BY start_at DESC', [r.u.id, r.u.role === 'admin', r.u.role === 'manager', r.u.facility_id]);
+    return q('SELECT x.*,rooms.name room,rooms.facility_id,users.name booker,COALESCE((SELECT sum(o.quantity*o.unit_price) FROM service_orders o WHERE o.reservation_id=x.id AND o.status::text NOT IN (\'cancelled\',\'rejected\')),0) services_cost FROM reservations x JOIN rooms ON rooms.id=x.room_id JOIN users ON users.id=x.user_id WHERE x.user_id=$1 OR $2 OR ($3 AND rooms.facility_id=$4) ORDER BY start_at DESC', [r.u.id, r.u.role === 'admin', r.u.role === 'manager', r.u.facility_id]);
 });
 const booking = async (r, id) => {
 

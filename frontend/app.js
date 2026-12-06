@@ -347,6 +347,14 @@ async function view(id, filter = id === page ? viewFilter : '') {
     }
 }
 // Two-step room editor. Equipment is staged locally until the room is saved.
+function internalRental(r) {
+    return me.facility_id != null && Number(me.facility_id) === Number(r.facility_id) && ['admin','manager','employee'].includes(me.role);
+}
+function rentalLabel(r) {
+    if (internalRental(r)) return 'Free room rental for your organization';
+    if (!r.public) return 'Internal room only';
+    return r.hourly_rate == null ? 'Rate not configured' : money(Number(r.hourly_rate)) + ' / hour';
+}
 async function roomEditor(room = null) {
     const root = open(room ? 'Edit room' : 'Add room');
     const existing = room ? await api('/rooms/' + room.id + '/equipment') : [];
@@ -357,7 +365,7 @@ async function roomEditor(room = null) {
     const equipment = document.createElement('section');
     root.append(details, equipment);
     let saving = false;
-    const fields = (room ? '' : facilityField()) + field('name', 'Room name') + field('capacity', 'Capacity', 'number') + roomSpecs() + field('description', 'Description') + field('public', 'Public', 'checkbox');
+    const fields = (room ? '' : facilityField()) + field('name', 'Room name') + field('capacity', 'Capacity', 'number') + roomSpecs() + field('description', 'Description') + field('public', 'Public', 'checkbox') + field('hourly_rate', 'External rental rate (PLN / hour)', 'number').replace('required','');
     const editor = form(details, fields, async b => {
         if (saving) return;
         saving = true;
@@ -372,6 +380,11 @@ async function roomEditor(room = null) {
         modal.close();
         await view(page);
     });
+    const rateInput = editor.elements.hourly_rate;
+    rateInput.min = '0'; rateInput.max = '99999999.99'; rateInput.step = '0.01';
+    rateInput.value = room?.hourly_rate ?? '';
+    const rateRequired = () => { rateInput.required = editor.elements.public.checked; };
+    editor.elements.public.addEventListener('change',rateRequired);
     const save = editor.querySelector('button');
     save.hidden = true;
     save.style.display = 'none';
@@ -380,6 +393,7 @@ async function roomEditor(room = null) {
             editor.elements[key].value = room[key] ?? '';
         editor.elements.public.checked = room.public;
     }
+    rateRequired();
     function switchTab(showEquipment) {
         details.hidden = showEquipment;
         equipment.hidden = !showEquipment;
@@ -495,7 +509,7 @@ function showRooms() {
         for (const r of filtered) {
             const c = document.createElement('article');
             c.className = 'card';
-            c.innerHTML = `<div class="room-cover">${r.cover_photo_id?`<img class="custom-room-cover" src="/api/rooms/${Number(r.id)}/photos/${Number(r.cover_photo_id)}" alt="${esc(r.name)}" loading="lazy">`:icon("building")}${tag(r.status)}</div><div class="room-type">${esc(r.room_type)}</div><h3>${esc(r.name)}</h3><div class="facility-brand">${facilityLogo(r.facility_id)}<p>${esc(r.facility)}</p></div>${specs(r)}<details class="equipment-preview booking-fold"><summary>Working equipment</summary><ul>${(r.equipment_summary || []).map(e => `<li>${esc(e.name)} <b>× ${esc(e.quantity)}</b></li>`).join('') || '<li>No equipment registered</li>'}</ul></details><p>${esc(r.description)}</p><div class="actions"></div>`;
+            c.innerHTML = `<div class="room-cover">${r.cover_photo_id?`<img class="custom-room-cover" src="/api/rooms/${Number(r.id)}/photos/${Number(r.cover_photo_id)}" alt="${esc(r.name)}" loading="lazy">`:icon("building")}${tag(r.status)}</div><div class="room-type">${esc(r.room_type)}</div><h3>${esc(r.name)}</h3><div class="facility-brand">${facilityLogo(r.facility_id)}<p>${esc(r.facility)}</p></div>${specs(r)}<p class="rental-price"><strong>${esc(rentalLabel(r))}</strong></p><details class="equipment-preview booking-fold"><summary>Working equipment</summary><ul>${(r.equipment_summary || []).map(e => `<li>${esc(e.name)} <b>× ${esc(e.quantity)}</b></li>`).join('') || '<li>No equipment registered</li>'}</ul></details><p>${esc(r.description)}</p><div class="actions"></div>`;
             const actions = c.lastChild;
             c.insertBefore(roomSchedulePreview(r), actions);
             actions.append(button('Schedule & booking', () => roomDetail(r), 'primary'));
@@ -557,7 +571,7 @@ async function roomDetail(r) {
     ]);
     root.innerHTML = `<h2>${esc(r.name)}</h2>
         <p class="muted">${esc(r.facility)} · ${esc(r.room_type)}</p>
-        ${facilityLogo(r.facility_id)}${roomGallery(r, photos)}${specs(r)}<p>${esc(r.description)}</p>
+        ${facilityLogo(r.facility_id)}${roomGallery(r, photos)}${specs(r)}<p class="rental-price"><strong>${esc(rentalLabel(r))}</strong></p><p>${esc(r.description)}</p>
         <details class="booking-fold"><summary>Upcoming bookings <span>${schedule.length}</span></summary>
             <div class="fold-content">${schedule.map(x => `<div class="line"><span>${esc(x.title)}<br>${fmt(x.start_at)} – ${fmt(x.end_at)}</span>${tag(x.status)}</div>`).join('') || '<p>No bookings</p>'}</div>
         </details>
@@ -574,15 +588,17 @@ async function roomDetail(r) {
             item.hidden = !item.textContent.toLowerCase().includes(term);
         });
     };
-    if (!r.enabled) return;
+    if (!r.enabled || (!internalRental(r) && (!r.public || r.hourly_rate == null))) return;
     const serviceHtml = `<section class="booking-services"><h3>Additional services</h3>
         <p>Select optional services and enter quantities according to the unit shown.</p>
         ${services.map(s => `<div class="service-choice" data-id="${esc(s.id)}" data-price="${esc(s.price)}">
             <label><input type="checkbox" class="service-select"><span>${esc(s.name)}<small>${money(Number(s.price))} / unit</small></span></label>
             <label class="service-quantity">Quantity<input type="number" min="1" max="100000" step="1" value="1" disabled aria-label="Quantity ${esc(s.name)}"></label>
         </div>`).join('') || '<p>No services available at this facility.</p>'}
-        <div class="booking-total"><span>Services total</span><strong>PLN 0.00</strong></div>
-        <small>This total covers additional services only. Final prices are calculated by the server.</small></section>`;
+        <div class="booking-total"><span>Room rental</span><strong class="rental-amount">PLN 0.00</strong></div>
+        <div class="booking-total"><span>Services</span><strong class="services-amount">PLN 0.00</strong></div>
+        <div class="booking-total"><span>Total booking cost</span><strong class="grand-amount">PLN 0.00</strong></div>
+        <small>Rental is charged by actual duration. Members of this organization pay for services only. Final prices are calculated by the server.</small></section>`;
     const reservationForm = form(root,
         '<h3>Room booking</h3>' + field('title', 'Booking purpose') + field('attendees', 'Attendees', 'number') + times() + serviceHtml,
         async b => {
@@ -613,7 +629,13 @@ async function roomDetail(r) {
             qty.disabled = !checked;
             if (checked && qty.validity.valid) total += Number(row.dataset.price) * Number(qty.value);
         });
-        reservationForm.querySelector('.booking-total strong').textContent = money(total);
+        const start = new Date(reservationForm.elements.start_at.value);
+        const end = new Date(reservationForm.elements.end_at.value);
+        const hours = Math.max(0, (end-start)/3600000) || 0;
+        const rent = Math.round(hours * (internalRental(r) ? 0 : Number(r.hourly_rate)) * 100)/100;
+        reservationForm.querySelector('.rental-amount').textContent = money(rent);
+        reservationForm.querySelector('.services-amount').textContent = money(total);
+        reservationForm.querySelector('.grand-amount').textContent = money(rent+total);
     };
     reservationForm.addEventListener('input', updateTotal);
     reservationForm.addEventListener('change', updateTotal);
@@ -644,7 +666,7 @@ async function showReservations() {
 
         c.className = 'card';
 
-        c.innerHTML = `<div class="line"><div><h3>${esc(r.title)} · ${esc(r.room)}</h3>${fmt(r.start_at)} – ${fmt(r.end_at)}</div>${tag(r.status)}</div><div class="actions"></div>`;
+        c.innerHTML = `<div class="line"><div><h3>${esc(r.title)} · ${esc(r.room)}</h3>${fmt(r.start_at)} – ${fmt(r.end_at)}<p>Room: ${money(Number(r.rental_cost || 0))} · Services: ${money(Number(r.services_cost || 0))} · Total: ${money(Number(r.rental_cost || 0)+Number(r.services_cost || 0))}</p></div>${tag(r.status)}</div><div class="actions"></div>`;
 
         if (['booked', 'checked_in'].includes(r.status)) {
 
